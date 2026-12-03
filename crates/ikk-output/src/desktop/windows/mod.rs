@@ -300,7 +300,11 @@ pub fn restore_clipboard(force: bool) {
 /// Time the target gets to read the clipboard after Ctrl+V.
 const MIN_PASTE_SETTLE: Duration = Duration::from_millis(400);
 
-/// Read the focused field through UI Automation and compare its tail.
+/// Read the focused field through UI Automation and look for the typed
+/// text in it. It need not stand at the end: after a click or a
+/// correction inside the text the cursor is there, and the words go in
+/// there (comparing only the end of the field took that for typing that
+/// had failed, and nothing more was typed).
 pub fn verify_tail(expected: &str) -> Verification {
     let expected = expected.trim_end();
     if expected.is_empty() {
@@ -308,17 +312,14 @@ pub fn verify_tail(expected: &str) -> Verification {
     }
     match uia::with_focused(uia::read_text) {
         Ok(text) => {
-            let tail: String = text
-                .chars()
-                .rev()
-                .take(expected.chars().count())
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-                .collect();
-            if normalize(&tail) == normalize(expected) {
+            if crate::guard::arrived(&text, expected) {
                 Verification::Confirmed
             } else {
+                warn!(
+                    field_chars = text.chars().count(),
+                    typed_chars = expected.chars().count(),
+                    "typed text not found in the field"
+                );
                 Verification::Mismatch
             }
         }
@@ -348,10 +349,6 @@ pub fn confirm_tail(expected: &str) -> Verification {
 
 fn unify_newlines(s: &str) -> String {
     s.replace("\r\n", "\n").replace('\r', "\n")
-}
-
-fn normalize(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// The focused element's selected text and the text around it through UI

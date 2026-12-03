@@ -2341,6 +2341,7 @@ impl Engine {
     }
 
     async fn switch_to_fallback(&mut self, reason: FallbackReason) {
+        warn!(reason = ?reason, "typing into the program stopped; the text is kept in the app");
         self.output_mode = OutputMode::Fallback;
         let _ = self
             .events

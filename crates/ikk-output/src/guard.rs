@@ -8,6 +8,16 @@ pub fn should_inject(has_target: bool, foreground_is_target: bool) -> bool {
     !has_target || foreground_is_target
 }
 
+/// Whether `typed` arrived in a field that now reads `field`: it stands
+/// at the end, or — the cursor was inside the text, after a click or a
+/// correction there — somewhere in it. Runs of white space count as one
+/// space. Only text that is nowhere in the field did not arrive.
+pub fn arrived(field: &str, typed: &str) -> bool {
+    let join = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (field, typed) = (join(field), join(typed));
+    typed.is_empty() || field.contains(&typed)
+}
+
 pub trait ForegroundGuard: Send {
     fn may_inject(&self) -> bool;
 }
@@ -31,5 +41,17 @@ mod tests {
         assert!(should_inject(true, true));
         assert!(!should_inject(true, false));
         assert!(AllowAllGuard.may_inject());
+    }
+
+    #[test]
+    fn typed_text_arrived_at_the_end_or_inside() {
+        // At the end, whatever the line ending of the field.
+        assert!(arrived("Guten Tag zusammen\r", "zusammen"));
+        // The cursor stood inside the text: the words are not the tail.
+        assert!(arrived("Guten Morgen liebe Leute, bis bald.", "liebe Leute"));
+        assert!(arrived("eins  zwei\r\ndrei", "zwei drei"));
+        // Nowhere in the field: it did not arrive.
+        assert!(!arrived("Guten Tag", "zusammen"));
+        assert!(!arrived("", "zusammen"));
     }
 }

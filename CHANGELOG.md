@@ -8,6 +8,11 @@ build 86; the builds before it are listed here by their dates.
 
 ## 2026-12-03
 
+- **(92)** Dictation goes on after a correction or a click inside the
+  text: the check of typed text looks for it anywhere in the field, not
+  only at its end (it took words typed inside the text for typing that
+  had failed, and typed nothing more). The log says when typing into the
+  program stops and why.
 - **(91)** The `package` workflow keeps the compiled dependencies and the
   Flutter SDK from run to run.
 - **(90)** The app builds with the compiler of Visual Studio 2026 (a
