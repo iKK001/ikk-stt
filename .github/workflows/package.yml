@@ -19,10 +19,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      # Kept from run to run: the downloaded crates and the compiled
+      # dependencies (the app build puts them into its own folder), and
+      # the Flutter SDK with its packages. GitHub drops a cache that was
+      # not used for seven days.
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> apps/reference_app/build/windows/x64/plugins/ikk_core_flutter/cargokit_build"
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          cache: true
 
       - name: Version from Cargo.toml
         id: version

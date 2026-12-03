@@ -8,6 +8,8 @@ build 86; the builds before it are listed here by their dates.
 
 ## 2026-12-03
 
+- **(91)** The `package` workflow keeps the compiled dependencies and the
+  Flutter SDK from run to run.
 - **(90)** The app builds with the compiler of Visual Studio 2026 (a
   plugin's use of an outdated header stopped the build there).
 - **(89)** README: a note on what the installer on the releases page
