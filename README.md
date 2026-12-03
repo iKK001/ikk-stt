@@ -27,7 +27,8 @@ The program is not code-signed: Windows may ask once whether to run it.
 Without PowerShell, download `ikk-stt-windows-x64.zip` from the releases
 page, unpack it anywhere and start `ikk-stt.exe`.
 
-Releases are made by hand: Actions tab > release > "Run workflow".
+To pack the zip from this source yourself (also in a fork): Actions tab >
+package > "Run workflow"; the zip is attached to the run.
 
 ## Build (Windows)
 

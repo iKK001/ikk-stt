@@ -1,22 +1,20 @@
-name: release
-# Runs only by hand: Actions tab > release > "Run workflow" (on the branch
-# to release, normally main). Builds the Windows app, packs it as
-# ikk-stt-windows-x64.zip and publishes it as the release of the version
-# in Cargo.toml (tag v<version>-<build number>). install.ps1 downloads
-# the newest such release.
+name: package
+# Runs only by hand: Actions tab > package > "Run workflow". Builds the
+# Windows app from this source and packs it as ikk-stt-windows-x64.zip
+# with its SHA-256. The zip is attached to the run (Artifacts, kept for
+# 30 days); nothing is published and no tag is made.
 on:
   workflow_dispatch:
 
-# The only workflow that writes: it creates the tag and the release.
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
   windows:
-    name: Windows app release
+    name: Windows app package
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -35,7 +33,6 @@ jobs:
           $version = $Matches[1]
           if ($cargo -notmatch '(?m)^build_number\s*=\s*(\d+)') { throw 'no build_number in Cargo.toml' }
           $build = $Matches[1]
-          "tag=v$version-$build" >> $env:GITHUB_OUTPUT
           "label=v$version($build)" >> $env:GITHUB_OUTPUT
 
       - run: flutter pub get
@@ -63,31 +60,16 @@ jobs:
             'Source of this build:',
             '${{ github.server_url }}/${{ github.repository }}/tree/${{ github.sha }}'
           ) | Set-Content "$out/SOURCE.txt"
+          New-Item -ItemType Directory -Force package | Out-Null
           $zip = 'ikk-stt-windows-x64.zip'
-          Compress-Archive -Path "$out/*" -DestinationPath $zip
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-          "$hash  $zip" | Set-Content "$zip.sha256"
+          Compress-Archive -Path "$out/*" -DestinationPath "package/$zip"
+          $hash = (Get-FileHash "package/$zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $zip" | Set-Content "package/$zip.sha256"
           Write-Host "$zip $hash"
 
-      - name: Publish
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $tag = '${{ steps.version.outputs.tag }}'
-          $files = 'ikk-stt-windows-x64.zip', 'ikk-stt-windows-x64.zip.sha256'
-          gh release view $tag 2>$null | Out-Null
-          if ($LASTEXITCODE -eq 0) {
-            # The version was released before: its files are replaced.
-            gh release upload $tag $files --clobber
-          } else {
-            $notes = @(
-              'Install or update on Windows (PowerShell):',
-              '',
-              '    irm https://raw.githubusercontent.com/${{ github.repository }}/main/install.ps1 | iex',
-              '',
-              'Or download the zip, unpack it anywhere and start ikk-stt.exe.'
-            ) -join "`n"
-            gh release create $tag $files --target '${{ github.sha }}' --title 'Bettina ${{ steps.version.outputs.label }}' --notes $notes
-          }
-          if ($LASTEXITCODE -ne 0) { throw 'publishing the release failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ikk-stt-windows-x64
+          path: package/
+          if-no-files-found: error
+          retention-days: 30

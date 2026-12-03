@@ -8,6 +8,8 @@ build 86; the builds before it are listed here by their dates.
 
 ## 2026-12-03
 
+- **(88)** The workflow that packs the Windows zip is called `package`:
+  run by hand, it attaches the zip and its SHA-256 to the run.
 - **(87)** This changelog.
 - **(86)** The capture chain can take further processing stages from the
   program that links them; their values travel through the settings
