@@ -1977,7 +1977,7 @@ impl Engine {
             // Bounded: while it runs, dictated words wait (see `hold`).
             let result = match tokio::time::timeout(
                 RANGE_CORRECTION_TIMEOUT,
-                corrector.correct(&original, &language, credential.as_deref()),
+                corrector.correct_picked(&original, &language, credential.as_deref()),
             )
             .await
             {

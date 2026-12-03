@@ -529,6 +529,17 @@ pub trait TextCorrector: Send + Sync {
     /// limits); without it the anonymous service is used.
     /// Returns the corrected text, or `None` when nothing needs changing.
     async fn correct(&self, text: &str, language: &str, credential: Option<&str>) -> Result<Option<String>, SttError>;
+    /// Like [`Self::correct`], for a range the person picked for
+    /// correction themselves (a word, a few words): a checker may be
+    /// bolder there than in running text.
+    async fn correct_picked(
+        &self,
+        text: &str,
+        language: &str,
+        credential: Option<&str>,
+    ) -> Result<Option<String>, SttError> {
+        self.correct(text, language, credential).await
+    }
     /// Runs on the device: needs neither a credential nor consent, since
     /// no text leaves the machine. The engine uses such a corrector when
     /// the chosen one has no key.

@@ -193,8 +193,17 @@ fn distance(a: &str, b: &str) -> usize {
     prev[b.len()]
 }
 
-/// A spelling fix for one word, or `None` to leave it.
-fn fix_word(word: &str, dict: &spellbook::Dictionary) -> Option<String> {
+/// A range of at most this many words that the person picked for
+/// correction is spelled boldly (see [`fix_word`]).
+const PICKED_WORDS: usize = 3;
+
+/// A spelling fix for one word, or `None` to leave it. `picked`: the
+/// person chose this word for correction themselves, so it is taken to be
+/// wrong: capitalised words (German nouns) are respelled too, and the
+/// dictionary word may be two letters away ("Probleeem" → "Problem").
+/// Without it a name would be turned into the nearest dictionary word in
+/// passing ("Korner" → "Kornerz").
+fn fix_word(word: &str, dict: &spellbook::Dictionary, picked: bool) -> Option<String> {
     let chars = word.chars().count();
     if chars < 4 || dict.check(word) {
         return None;
@@ -203,6 +212,31 @@ fn fix_word(word: &str, dict: &spellbook::Dictionary) -> Option<String> {
     let mut suggestions = Vec::new();
     dict.suggest(word, &mut suggestions);
     let best = suggestions.first()?;
+    if picked {
+        // A noun stays a noun, a small word small; and the nearest
+        // dictionary word must be the only one that near. Between two
+        // equally near words ("gmcht": gemacht, gemocht) nothing here
+        // can tell, and the word is left for the person.
+        let lower = word.to_lowercase();
+        let mut nearest: Option<(usize, &String)> = None;
+        let mut tie = false;
+        for s in &suggestions {
+            let same_case = s.chars().next().is_some_and(char::is_uppercase) == capitalised;
+            if !same_case || s.contains(' ') {
+                continue;
+            }
+            let d = distance(&lower, &s.to_lowercase());
+            match nearest {
+                Some((n, _)) if d > n => {}
+                Some((n, _)) if d == n => tie = true,
+                _ => {
+                    nearest = Some((d, s));
+                    tie = false;
+                }
+            }
+        }
+        return nearest.filter(|(d, _)| *d <= 2 && !tie).map(|(_, s)| s.clone());
+    }
     if best.chars().count() != chars && capitalised {
         return None;
     }
@@ -219,7 +253,7 @@ fn fix_word(word: &str, dict: &spellbook::Dictionary) -> Option<String> {
 
 /// Spelling pass over the words of `text` (letter runs; words next to
 /// digits, colons or apostrophes are left alone).
-fn spell(text: &str, dict: &spellbook::Dictionary) -> String {
+fn spell(text: &str, dict: &spellbook::Dictionary, picked: bool) -> String {
     let mut out = String::with_capacity(text.len());
     let chars: Vec<char> = text.chars().collect();
     let mut i = 0;
@@ -238,7 +272,7 @@ fn spell(text: &str, dict: &spellbook::Dictionary) -> String {
             let fixed = if glued(before) || glued(after) {
                 None
             } else {
-                fix_word(&word, dict)
+                fix_word(&word, dict, picked)
             };
             match fixed {
                 Some(f) => {
@@ -287,13 +321,23 @@ fn grammar(line: &str, lang: &Language) -> String {
 
 /// Grammar rules, then spelling, line by line (line breaks are kept).
 fn correct_text(text: &str, lang: &Language) -> String {
+    correct_lines(text, lang, false)
+}
+
+/// A range the person picked for correction: a word or a few are spelled
+/// boldly, a longer range as carefully as running text.
+fn correct_picked(text: &str, lang: &Language) -> String {
+    correct_lines(text, lang, text.split_whitespace().count() <= PICKED_WORDS)
+}
+
+fn correct_lines(text: &str, lang: &Language, picked: bool) -> String {
     text.split('\n')
         .map(|line| {
             if line.trim().is_empty() {
                 return line.to_string();
             }
             let grammar = grammar(line, lang);
-            spell(&grammar, &lang.dict)
+            spell(&grammar, &lang.dict, picked)
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -327,6 +371,19 @@ impl TextCorrector for OnDevice {
         let corrected = correct_text(text, lang);
         Ok((corrected != text).then_some(corrected))
     }
+    async fn correct_picked(
+        &self,
+        text: &str,
+        language_code: &str,
+        _credential: Option<&str>,
+    ) -> Result<Option<String>, SttError> {
+        let Some(lang) = language(language_code) else {
+            debug!(language = language_code, "on-device corrector: language not covered");
+            return Ok(None);
+        };
+        let corrected = correct_picked(text, lang);
+        Ok((corrected != text).then_some(corrected))
+    }
 }
 
 #[cfg(test)]
@@ -353,6 +410,24 @@ mod tests {
         assert_eq!(
             correct_text("Zeile eins\n\nZeile zwei", lang),
             "Zeile eins\n\nZeile zwei"
+        );
+    }
+
+    #[test]
+    fn a_picked_word_is_spelled_boldly() {
+        let lang = german().expect("German pack");
+        // In running text a capitalised word may be a name: left alone.
+        assert_eq!(correct_text("Probleeem", lang), "Probleeem");
+        assert_eq!(correct_text("das ist Korner", lang), "das ist Korner");
+        // Picked for correction: nouns too, and two letters away.
+        assert_eq!(correct_picked("Probleeem", lang), "Problem");
+        assert_eq!(correct_picked("ein Probleeem", lang), "ein Problem");
+        assert_eq!(correct_picked("Wonung", lang), "Wohnung");
+        // A word the dictionary knows stays; so does a longer range.
+        assert_eq!(correct_picked("Zürich", lang), "Zürich");
+        assert_eq!(
+            correct_picked("das ist ein grosses Probleeem", lang),
+            "das ist ein grosses Probleeem"
         );
     }
 

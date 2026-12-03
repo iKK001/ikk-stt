@@ -8,6 +8,12 @@ build 86; the builds before it are listed here by their dates.
 
 ## 2026-12-04
 
+- **(95)** On-device corrector: a word (or up to three) picked for
+  correction with the correction button is spelled boldly: capitalised
+  words are respelled too, and the dictionary word may be two letters
+  away ("Probleeem" becomes "Problem"), when one dictionary word is
+  clearly the nearest. Running text and longer ranges stay as careful as
+  before, so that names are left alone.
 - **(94)** The spoken stop ("Geh schlafen", "Mikrofon ausschalten",
   "Diktat stopp", "stop dictation") ends the dictation only in a profile
   with the start and stop commands switched on, where the start word
