@@ -394,6 +394,92 @@ pub fn selection_around(before: usize, after: usize) -> Option<(String, String, 
     .ok()
 }
 
+/// Select the text between two screen pixels in the focused element
+/// through UI Automation's text pattern: no mouse and no key is used, so
+/// it also works where a program does its own thing with a drag (Word).
+/// `false` when the program does not offer it or nothing lies between the
+/// points; the caller then selects another way.
+pub fn select_between_points(from: (f64, f64), to: (f64, f64)) -> bool {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::Accessibility::{TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start};
+    let point = |p: (f64, f64)| POINT {
+        x: p.0.round() as i32,
+        y: p.1.round() as i32,
+    };
+    let done = uia::with_focused(|el| {
+        let pattern = uia::text_pattern(el).ok_or(uia::UiaError::NoText)?;
+        unsafe {
+            let a = pattern.RangeFromPoint(point(from)).map_err(|_| uia::UiaError::NoText)?;
+            let b = pattern.RangeFromPoint(point(to)).map_err(|_| uia::UiaError::NoText)?;
+            // The clicks may come in either order.
+            let order = a
+                .CompareEndpoints(TextPatternRangeEndpoint_Start, &b, TextPatternRangeEndpoint_Start)
+                .map_err(|_| uia::UiaError::NoText)?;
+            let (first, last) = if order <= 0 { (a, b) } else { (b, a) };
+            let range = first.Clone().map_err(|_| uia::UiaError::NoText)?;
+            range
+                .MoveEndpointByRange(TextPatternRangeEndpoint_End, &last, TextPatternRangeEndpoint_Start)
+                .map_err(|_| uia::UiaError::NoText)?;
+            let chars = range.GetText(-1).map(|t| t.to_string().chars().count()).unwrap_or(0);
+            if chars == 0 {
+                return Err(uia::UiaError::NoText);
+            }
+            range.Select().map_err(|_| uia::UiaError::NoText)?;
+            Ok(chars)
+        }
+    });
+    match done {
+        Ok(chars) => {
+            info!(chars, "range between the two clicks selected through UI Automation");
+            true
+        }
+        Err(e) => {
+            info!(%e, "no selection through UI Automation; the mouse does it");
+            false
+        }
+    }
+}
+
+/// Extend the focused element's cursor (or selection) to the end of its
+/// text through UI Automation's text pattern, without any key. `false`
+/// when the program does not offer it or nothing follows the cursor.
+pub fn select_to_end() -> bool {
+    use windows::Win32::UI::Accessibility::TextPatternRangeEndpoint_End;
+    let done = uia::with_focused(|el| {
+        let pattern = uia::text_pattern(el).ok_or(uia::UiaError::NoText)?;
+        unsafe {
+            let ranges = pattern.GetSelection().map_err(|_| uia::UiaError::NoText)?;
+            if ranges.Length().unwrap_or(0) < 1 {
+                return Err(uia::UiaError::NoText);
+            }
+            let range = ranges
+                .GetElement(0)
+                .and_then(|r| r.Clone())
+                .map_err(|_| uia::UiaError::NoText)?;
+            let whole = pattern.DocumentRange().map_err(|_| uia::UiaError::NoText)?;
+            range
+                .MoveEndpointByRange(TextPatternRangeEndpoint_End, &whole, TextPatternRangeEndpoint_End)
+                .map_err(|_| uia::UiaError::NoText)?;
+            let chars = range.GetText(-1).map(|t| t.to_string().chars().count()).unwrap_or(0);
+            if chars == 0 {
+                return Err(uia::UiaError::NoText);
+            }
+            range.Select().map_err(|_| uia::UiaError::NoText)?;
+            Ok(chars)
+        }
+    });
+    match done {
+        Ok(chars) => {
+            info!(chars, "range from the cursor to the end selected through UI Automation");
+            true
+        }
+        Err(e) => {
+            info!(%e, "no selection through UI Automation; the keyboard does it");
+            false
+        }
+    }
+}
+
 /// The focused element's selection rectangle through UI Automation's text
 /// pattern (the first rectangle of the first selected range), in screen
 /// pixels. `None` when the control has no text pattern or no selection.

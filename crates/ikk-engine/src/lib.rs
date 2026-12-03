@@ -2706,11 +2706,15 @@ mod range_keys {
             super::SelectFirst::Settle(wait) => sleep(wait),
             super::SelectFirst::WordAt(x, y) => d::complete_double_click_at(x, y).map_err(|e| e.to_string())?,
             super::SelectFirst::Between(from, to) => {
-                // A drag with the mouse from the first point to the
-                // second, without any key. What stands in front of the
+                // The program in front is asked to select the range
+                // itself. Where it cannot: a drag with the mouse from the
+                // first point to the second, without any key (Word does
+                // not select on such a drag). What stands in front of the
                 // selection is read afterwards.
                 {
-                    d::drag(from.0, from.1, to.0, to.1).map_err(|e| e.to_string())?;
+                    if !d::select_between_quietly(from, to) {
+                        d::drag(from.0, from.1, to.0, to.1).map_err(|e| e.to_string())?;
+                    }
                     sleep(Duration::from_millis(150));
                 }
             }
@@ -2746,7 +2750,12 @@ mod range_keys {
             }),
         };
         if let Some(select) = select {
-            d::press_chord(select, 1).map_err(|e| e.to_string())?;
+            // To the end of the text: the program in front is asked
+            // first, the keys are pressed where it cannot.
+            let asked = matches!(range, CorrectionRange::CursorToEnd) && d::select_to_end_quietly();
+            if !asked {
+                d::press_chord(select, 1).map_err(|e| e.to_string())?;
+            }
             sleep(Duration::from_millis(120));
         }
         let text = copy_served(Duration::from_millis(900)).unwrap_or_default();

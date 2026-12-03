@@ -46,6 +46,23 @@ pub fn drag(x1: f64, y1: f64, x2: f64, y2: f64) -> Result<(), OutputError> {
     platform::drag(x1, y1, x2, y2)
 }
 
+/// Select the text between two screen points by asking the program in
+/// front itself (its accessibility tree): no mouse, no key. `false` where
+/// that is not possible; the caller then selects another way.
+pub fn select_between_quietly(from: (f64, f64), to: (f64, f64)) -> bool {
+    {
+        platform::select_between_points(from, to)
+    }
+}
+
+/// Extend the cursor to the end of the text by asking the program in
+/// front itself: no key. `false` where that is not possible.
+pub fn select_to_end_quietly() -> bool {
+    {
+        platform::select_to_end()
+    }
+}
+
 /// Select the text between two screen points the user clicked: a click at
 /// the first, a Shift-click at the second — how every text editor extends a
 /// selection. Coordinates as the platform's click capture reports them.

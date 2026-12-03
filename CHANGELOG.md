@@ -8,6 +8,10 @@ build 86; the builds before it are listed here by their dates.
 
 ## 2026-12-03
 
+- **(93)** Click to click and click to end ask the program in front to
+  select the range itself (UI Automation), without mouse or keys; the
+  drag and the key press remain for programs that cannot. Word did not
+  select on the drag. The log says which way was taken.
 - **(92)** Dictation goes on after a correction or a click inside the
   text: the check of typed text looks for it anywhere in the field, not
   only at its end (it took words typed inside the text for typing that
