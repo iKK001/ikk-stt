@@ -1325,7 +1325,7 @@ impl Engine {
                     return;
                 }
                 if !self.command_locale.is_empty() {
-                    if let Some(intent) = ikk_commands::match_command(&processed, &self.command_locale) {
+                    if let Some(intent) = self.spoken_command(&processed) {
                         let _ = self.events.send(EngineEvent::CommandHeard(processed.clone())).await;
                         let _ = self.events.send(EngineEvent::Command(intent.clone())).await;
                         self.execute(intent).await;
@@ -1336,7 +1336,7 @@ impl Engine {
                     // "Zeile"). Then the last piece was typed by mistake.
                     if let Some(last) = self.dictation.pieces.last().cloned() {
                         let joined = format!("{} {processed}", last.trim());
-                        if let Some(intent) = ikk_commands::match_command(&joined, &self.command_locale) {
+                        if let Some(intent) = self.spoken_command(&joined) {
                             if self.dictation.caret_from_end == Some(0) && self.dictation.selection == 0 {
                                 self.dictation.pieces.pop();
                                 let n = last.chars().count();
@@ -1624,6 +1624,16 @@ impl Engine {
         self.set_state(EngineState::Idle).await;
     }
 
+    /// The command `text` is, when the whole of it is one. The spoken stop
+    /// ("Geh schlafen", "Diktat stopp") counts only while the start word
+    /// can bring the dictation back, that is with the start and stop
+    /// commands switched on; without them it is text like any other, so
+    /// nobody is left with a microphone that only a click opens again.
+    fn spoken_command(&self, text: &str) -> Option<ikk_commands::Intent> {
+        ikk_commands::match_command(text, &self.command_locale)
+            .filter(|intent| *intent != ikk_commands::Intent::StopDictation || self.voice.is_some())
+    }
+
     /// Replace by voice: the selection (made by the shell, or made here
     /// from `range`) is read, the engine listens — in the running session,
     /// or in one it opens from `start` — and the first thought is pasted
@@ -1742,7 +1752,7 @@ impl Engine {
     /// a spoken stop ends it at once; spoken signs are rendered.
     async fn collect_replacement(&mut self, processed: String) {
         let mut text = processed;
-        if !self.command_locale.is_empty() {
+        if !self.command_locale.is_empty() && self.voice.is_some() {
             if ikk_commands::match_command(&text, &self.command_locale) == Some(ikk_commands::Intent::StopDictation) {
                 self.finish_and_close().await;
                 return;
@@ -1761,6 +1771,8 @@ impl Engine {
                 self.finish_and_close().await;
                 return;
             }
+        }
+        if !self.command_locale.is_empty() {
             let quotes = commands::quotation_marks(&self.language);
             if let Some(inline) = ikk_commands::apply_inline(&text, &self.command_locale, quotes) {
                 text = inline.text;

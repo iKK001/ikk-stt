@@ -41,7 +41,7 @@ the end ("Gehe zum Dokumentende") or a new session starts.
 | Say | Does | Where |
 |---|---|---|
 | **Mikrofon** | | |
-| Geh schlafen · Mikrofon ausschalten · Diktat stopp | ends the dictation (the trained stop word does the same) | all |
+| Geh schlafen · Mikrofon ausschalten · Diktat stopp | ends the dictation (the trained stop word does the same). Only with the start and stop commands switched on in the profile, so that the start word can bring the dictation back; without them the words are typed as text | all |
 | Wach auf | the trained start word, recognised offline while waiting | all |
 | **Zeilen** | | |
 | Neue Zeile | a line break | all, *text* |

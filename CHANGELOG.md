@@ -6,6 +6,13 @@ What changed from build to build, newest first. Every build is version
 This is a summary. The commit history of this repository begins with
 build 86; the builds before it are listed here by their dates.
 
+## 2026-12-04
+
+- **(94)** The spoken stop ("Geh schlafen", "Mikrofon ausschalten",
+  "Diktat stopp", "stop dictation") ends the dictation only in a profile
+  with the start and stop commands switched on, where the start word
+  brings it back. Without them the words are typed as text.
+
 ## 2026-12-03
 
 - **(93)** Click to click and click to end ask the program in front to

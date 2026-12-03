@@ -351,44 +351,44 @@ async fn injection_failure_switches_to_fallback_keeping_text() {
     handle.shutdown().await;
 }
 
-#[tokio::test]
-async fn spoken_stop_command_ends_session() {
-    // Provider that emits the command phrase as a final.
-    struct CmdProvider;
-    #[async_trait::async_trait]
-    impl Provider for CmdProvider {
-        fn id(&self) -> ProviderId {
-            ProviderId("fake".into())
-        }
-        fn display_name(&self) -> &'static str {
-            "Cmd"
-        }
-        fn capabilities(&self) -> Capabilities {
-            Capabilities {
-                streaming: true,
-                ..Default::default()
-            }
-        }
-        async fn transcribe(&self, _: AudioClip, _: &SessionConfig) -> Result<Transcript, SttError> {
-            Err(SttError::Unsupported)
-        }
-        async fn stream(&self, _: &SessionConfig) -> Result<Box<dyn StreamingSession>, SttError> {
-            let (tx, rx) = mpsc::channel(8);
-            tx.send(TranscriptEvent::Final("Diktat Stopp".into())).await.unwrap();
-            Ok(Box::new(FakeSession { pushed: 0, tx, rx }))
+/// A provider whose stream says the stop phrase as its first final.
+struct StopPhraseProvider;
+#[async_trait::async_trait]
+impl Provider for StopPhraseProvider {
+    fn id(&self) -> ProviderId {
+        ProviderId("fake".into())
+    }
+    fn display_name(&self) -> &'static str {
+        "Cmd"
+    }
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            streaming: true,
+            ..Default::default()
         }
     }
+    async fn transcribe(&self, _: AudioClip, _: &SessionConfig) -> Result<Transcript, SttError> {
+        Err(SttError::Unsupported)
+    }
+    async fn stream(&self, _: &SessionConfig) -> Result<Box<dyn StreamingSession>, SttError> {
+        let (tx, rx) = mpsc::channel(8);
+        tx.send(TranscriptEvent::Final("Diktat Stopp".into())).await.unwrap();
+        Ok(Box::new(FakeSession { pushed: 0, tx, rx }))
+    }
+}
+
+/// An engine with [`StopPhraseProvider`]; every opened microphone stays
+/// open (its sender is kept).
+fn stop_phrase_engine(log: &SinkLog) -> EngineHandle {
     let mut reg = ProviderRegistry::new();
-    reg.register(Box::new(CmdProvider));
-    let log = SinkLog::default();
-    let (_ftx, frx) = mpsc::channel(8);
-    let frx = Arc::new(StdMutex::new(Some(frx)));
+    reg.register(Box::new(StopPhraseProvider));
+    let kept: Arc<StdMutex<Vec<mpsc::Sender<AudioFrame>>>> = Arc::default();
     let opener: CaptureOpener = Box::new(move |_| {
-        Ok(Box::new(FakeCapture {
-            rx: frx.lock().unwrap().take().unwrap(),
-        }) as Box<dyn Capture>)
+        let (tx, rx) = mpsc::channel(8);
+        kept.lock().unwrap().push(tx);
+        Ok(Box::new(FakeCapture { rx }) as Box<dyn Capture>)
     });
-    let mut handle = Engine::spawn_with(
+    Engine::spawn_with(
         reg,
         Box::new(FakeSink {
             status: TargetStatus::Unknown,
@@ -396,7 +396,23 @@ async fn spoken_stop_command_ends_session() {
             log: log.clone(),
         }),
         opener,
-    );
+    )
+}
+
+#[tokio::test]
+async fn spoken_stop_command_ends_session() {
+    let log = SinkLog::default();
+    let mut handle = stop_phrase_engine(&log);
+    // With the start and stop commands on: the start word can bring the
+    // dictation back, so the spoken stop counts.
+    let takes = |w| vec![word(w, 1.0, 1.0), word(w, 0.9, 0.7), word(w, 1.12, 1.3)];
+    let commands = ikk_wake::VoiceCommands::train(&takes(START_WORD), &takes(STOP_WORD)).unwrap();
+    handle
+        .send(EngineCommand::SetVoiceCommands(Some(Box::new(VoiceSetup {
+            commands,
+            start: start_cfg(),
+        }))))
+        .await;
     handle.send(EngineCommand::Start(Box::new(start_cfg()))).await;
     let evs = collect(
         &mut handle,
@@ -413,6 +429,31 @@ async fn spoken_stop_command_ends_session() {
     assert!(
         log.typed.lock().unwrap().iter().all(|t| !t.contains("Stopp")),
         "command text must not be typed"
+    );
+    handle.shutdown().await;
+}
+
+#[tokio::test]
+async fn spoken_stop_is_text_without_the_start_and_stop_commands() {
+    let log = SinkLog::default();
+    let mut handle = stop_phrase_engine(&log);
+    handle.send(EngineCommand::Start(Box::new(start_cfg()))).await;
+    let evs = collect(
+        &mut handle,
+        |e| matches!(e, EngineEvent::State(EngineState::Idle)),
+        Duration::from_millis(800),
+    )
+    .await;
+    assert!(
+        !evs.iter().any(|e| matches!(
+            e,
+            EngineEvent::Command(Intent::StopDictation) | EngineEvent::State(EngineState::Idle)
+        )),
+        "nothing may stop the dictation: {evs:?}"
+    );
+    assert!(
+        log.typed.lock().unwrap().iter().any(|t| t.contains("Stopp")),
+        "the words are text"
     );
     handle.shutdown().await;
 }
@@ -449,7 +490,6 @@ async fn spoken_signs_join_without_stray_spaces() {
                 "kommt gut",
                 "Zitat Ende",
                 "und ging",
-                "Diktat Stopp",
             ] {
                 tx.send(TranscriptEvent::Final(piece.into())).await.unwrap();
             }
@@ -476,6 +516,10 @@ async fn spoken_signs_join_without_stray_spaces() {
         opener,
     );
     handle.send(EngineCommand::Start(Box::new(start_cfg()))).await;
+    // The pieces are in the session's queue from the start; give them
+    // time to be typed, then end the dictation.
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    handle.send(EngineCommand::Stop).await;
     let evs = collect(
         &mut handle,
         |e| matches!(e, EngineEvent::State(EngineState::Idle)),
