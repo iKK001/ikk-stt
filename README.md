@@ -28,7 +28,9 @@ Without PowerShell, download `ikk-stt-windows-x64.zip` from the releases
 page, unpack it anywhere and start `ikk-stt.exe`.
 
 To pack the zip from this source yourself (also in a fork): Actions tab >
-package > "Run workflow"; the zip is attached to the run.
+package > "Run workflow"; the zip is attached to the run. The installer on
+the releases page can contain components that are not part of this
+repository; the `NOTICE.txt` inside it states its terms.
 
 ## Build (Windows)
 
