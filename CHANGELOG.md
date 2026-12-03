@@ -8,6 +8,8 @@ build 86; the builds before it are listed here by their dates.
 
 ## 2026-12-03
 
+- **(90)** The app builds with the compiler of Visual Studio 2026 (a
+  plugin's use of an outdated header stopped the build there).
 - **(89)** README: a note on what the installer on the releases page
   contains.
 - **(88)** The workflow that packs the Windows zip is called `package`:
