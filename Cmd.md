@@ -21,6 +21,8 @@ there, only the commands marked *text* work; the others are reported as
 words of the offline voice commands; "Geh schlafen" and "Wach auf" are
 whatever you trained them as.
 
+**Editing the signs.** The words for the signs (punctuation, new line, new paragraph) are the built-in set of the dictation language. In the app, General > Spoken signs changes them for each dictation language: a built-in word can be switched off (it is then written as a word), given another sign, and own words of up to three words can be added, also for a language without built-in ones. Stored in `app.signs` of the settings, the same in every profile.
+
 **Inside a sentence.** The signs (all the punctuation words, Zitat / Zitat
 Ende, Neue Zeile, Neuer Absatz, Groß) work anywhere in the flow of
 dictation, without a pause before or after them: "Hallo Welt Punkt wie

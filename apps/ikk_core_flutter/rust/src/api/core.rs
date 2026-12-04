@@ -52,6 +52,23 @@ pub fn third_party_text() -> String {
     ikk_ffi::third_party_text().to_string()
 }
 
+/// A spoken sign: what is said and what is written for it ("\n" a new
+/// line, "\n\n" a new paragraph).
+pub struct SpokenSign {
+    pub say: String,
+    pub write: String,
+}
+
+/// The spoken signs built in for a dictation language (ISO-639-3); empty
+/// for a language without built-in ones.
+#[flutter_rust_bridge::frb(sync)]
+pub fn builtin_signs(language: String) -> Vec<SpokenSign> {
+    ikk_engine::config::builtin_signs(&language)
+        .into_iter()
+        .map(|(say, write)| SpokenSign { say, write })
+        .collect()
+}
+
 pub struct InputDevice {
     pub id: String,
     pub name: String,

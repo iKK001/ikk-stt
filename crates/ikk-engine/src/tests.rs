@@ -141,6 +141,7 @@ fn start_cfg() -> StartConfig {
         pause: Duration::from_millis(300),
         command_locale: "de-CH".into(),
         quote_commands: true,
+        signs: Vec::new(),
         flow_ms: 0,
         correction: false,
         corrector: String::new(),

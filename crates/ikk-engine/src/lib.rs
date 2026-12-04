@@ -119,6 +119,9 @@ pub struct StartConfig {
     /// "Zitat" / "Zitat Ende" (and the other words for the marks) set
     /// quotation marks; off: they are written as words.
     pub quote_commands: bool,
+    /// The user's own spoken signs as (said, written); see
+    /// [`ikk_commands::Rules::signs`].
+    pub signs: Vec<(String, String)>,
     /// Typing flow: ms per character when draining committed text into the
     /// target (even writing flow). 0 = type each final at once.
     pub flow_ms: u32,
@@ -502,7 +505,8 @@ pub struct Engine {
     /// The chosen corrector's id for live correction (from the start config).
     corrector_id: String,
     command_locale: String,
-    quote_commands: bool,
+    /// The user's switches and own words for the spoken signs.
+    rules: ikk_commands::Rules,
     last_level: Instant,
     /// Diagnosis: what happened since the last summary line.
     diag: Diag,
@@ -586,7 +590,7 @@ impl Engine {
             text_cfg: TextConfig::default(),
             corrector_id: String::new(),
             command_locale: String::new(),
-            quote_commands: true,
+            rules: ikk_commands::Rules::default(),
             last_level: Instant::now(),
             diag: Diag::default(),
             live: LiveTyper::default(),
@@ -1200,7 +1204,10 @@ impl Engine {
         self.text_cfg = cfg.text;
         self.corrector_id = cfg.corrector;
         self.command_locale = cfg.command_locale;
-        self.quote_commands = cfg.quote_commands;
+        self.rules = ikk_commands::Rules {
+            quote_commands: cfg.quote_commands,
+            signs: cfg.signs,
+        };
         self.set_state(EngineState::Listening).await;
         if standby_closed {
             let _ = self.events.send(EngineEvent::VoiceStandby(false)).await;
@@ -1330,7 +1337,7 @@ impl Engine {
                     self.collect_replacement(processed).await;
                     return;
                 }
-                if !self.command_locale.is_empty() {
+                if self.commands_on() {
                     if let Some(intent) = self.spoken_command(&processed) {
                         let _ = self.events.send(EngineEvent::CommandHeard(processed.clone())).await;
                         let _ = self.events.send(EngineEvent::Command(intent.clone())).await;
@@ -1364,10 +1371,10 @@ impl Engine {
                 // rendered into the text, no pause needed around them.
                 let mut text = processed;
                 let mut capitalize_next = false;
-                if !self.command_locale.is_empty() {
+                if self.commands_on() {
                     let quotes = commands::quotation_marks(&self.language);
                     if let Some(inline) =
-                        ikk_commands::apply_inline_with(&text, &self.command_locale, quotes, self.quote_commands)
+                        ikk_commands::apply_inline_rules(&text, &self.command_locale, quotes, &self.rules)
                     {
                         let _ = self.events.send(EngineEvent::CommandHeard(text.clone())).await;
                         text = inline.text;
@@ -1580,7 +1587,7 @@ impl Engine {
                         if t.is_empty() || self.discard_pending {
                             continue;
                         }
-                        if !self.command_locale.is_empty() {
+                        if self.commands_on() {
                             // The spoken stop phrase came through the recogniser
                             // too: not typed. Words before it are.
                             if self.voice_stopped {
@@ -1601,7 +1608,7 @@ impl Engine {
                             // Spoken signs inside the piece, as during the session.
                             let quotes = commands::quotation_marks(&self.language);
                             if let Some(inline) =
-                                ikk_commands::apply_inline_with(&t, &self.command_locale, quotes, self.quote_commands)
+                                ikk_commands::apply_inline_rules(&t, &self.command_locale, quotes, &self.rules)
                             {
                                 t = inline.text;
                             }
@@ -1650,9 +1657,15 @@ impl Engine {
     /// commands switched on; without them it is text like any other, so
     /// nobody is left with a microphone that only a click opens again.
     fn spoken_command(&self, text: &str) -> Option<ikk_commands::Intent> {
-        ikk_commands::match_command(text, &self.command_locale)
+        ikk_commands::match_command_rules(text, &self.command_locale, &self.rules)
             .filter(|intent| *intent != ikk_commands::Intent::StopDictation || self.voice.is_some())
-            .filter(|intent| self.quote_commands || !ikk_commands::is_quote_command(intent))
+    }
+
+    /// Spoken commands or signs can occur at all: the dictation language
+    /// has built-in ones, or the user defined signs of their own (which
+    /// work in every language).
+    fn commands_on(&self) -> bool {
+        !self.command_locale.is_empty() || !self.rules.signs.is_empty()
     }
 
     /// Replace by voice: the selection (made by the shell, or made here
@@ -1793,11 +1806,9 @@ impl Engine {
                 return;
             }
         }
-        if !self.command_locale.is_empty() {
+        if self.commands_on() {
             let quotes = commands::quotation_marks(&self.language);
-            if let Some(inline) =
-                ikk_commands::apply_inline_with(&text, &self.command_locale, quotes, self.quote_commands)
-            {
+            if let Some(inline) = ikk_commands::apply_inline_rules(&text, &self.command_locale, quotes, &self.rules) {
                 text = inline.text;
             }
         }

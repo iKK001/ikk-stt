@@ -17,6 +17,11 @@ String noticeText() => RustLib.instance.api.crateApiCoreNoticeText();
 
 String thirdPartyText() => RustLib.instance.api.crateApiCoreThirdPartyText();
 
+/// The spoken signs built in for a dictation language (ISO-639-3); empty
+/// for a language without built-in ones.
+List<SpokenSign> builtinSigns({required String language}) =>
+    RustLib.instance.api.crateApiCoreBuiltinSigns(language: language);
+
 Future<List<InputDevice>> listMics() =>
     RustLib.instance.api.crateApiCoreListMics();
 
@@ -131,4 +136,24 @@ class InputDevice {
           id == other.id &&
           name == other.name &&
           isDefault == other.isDefault;
+}
+
+/// A spoken sign: what is said and what is written for it ("\n" a new
+/// line, "\n\n" a new paragraph).
+class SpokenSign {
+  final String say;
+  final String write;
+
+  const SpokenSign({required this.say, required this.write});
+
+  @override
+  int get hashCode => say.hashCode ^ write.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SpokenSign &&
+          runtimeType == other.runtimeType &&
+          say == other.say &&
+          write == other.write;
 }

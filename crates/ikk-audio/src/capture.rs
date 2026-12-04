@@ -198,6 +198,17 @@ pub struct CpalCapture {
     thread: Option<JoinHandle<()>>,
 }
 
+/// A capture that is let go without [`Capture::stop`] (an early return,
+/// a plain `drop`) ends too: its thread would otherwise keep the
+/// microphone open and throw every frame away for as long as the program
+/// runs. The thread sees the flag within its next wait and is not waited
+/// for here.
+impl Drop for CpalCapture {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+}
+
 impl Capture for CpalCapture {
     fn frames(&mut self) -> &mut tokio::sync::mpsc::Receiver<AudioFrame> {
         &mut self.frames
@@ -289,6 +300,8 @@ fn run_capture(
     let mut samples_sent: u64 = 0;
     let mut rebuild_attempts = 0u32;
 
+    // Nobody holds the receiving end any more: the capture is over.
+    let listener = frame_tx.clone();
     let mut consume = |buf: Vec<f32>, open: &OpenStream| {
         let mono = downmix_mono(&buf, open.channels);
         let res = resample_linear(&mono, open.rate_hz, out_hz);
@@ -316,7 +329,7 @@ fn run_capture(
         }
     };
 
-    while !stop.load(Ordering::SeqCst) {
+    while !stop.load(Ordering::SeqCst) && !listener.is_closed() {
         if device_error.swap(false, Ordering::SeqCst) {
             warn!("capture device error, re-selecting device");
             match open_stream(&host, &cfg, &raw_tx, &device_error).and_then(|o| {
@@ -355,6 +368,29 @@ fn run_capture(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dropped_capture_ends_its_thread() {
+        let (_tx, frames) = tokio::sync::mpsc::channel(1);
+        let stop = Arc::new(AtomicBool::new(false));
+        let (done_tx, done_rx) = mpsc::channel::<()>();
+        let flag = stop.clone();
+        let thread = thread::spawn(move || {
+            while !flag.load(Ordering::SeqCst) {
+                thread::sleep(Duration::from_millis(5));
+            }
+            let _ = done_tx.send(());
+        });
+        let capture: Box<dyn Capture> = Box::new(CpalCapture {
+            frames,
+            stop,
+            level_milli_dbfs: Arc::new(AtomicU32::new(0)),
+            thread: Some(thread),
+        });
+        // Let go without stop(): the thread must end all the same.
+        drop(capture);
+        assert!(done_rx.recv_timeout(Duration::from_secs(2)).is_ok());
+    }
 
     #[test]
     fn pick_prefers_existing_selection() {

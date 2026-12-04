@@ -13,6 +13,22 @@ use crate::StartConfig;
 /// Ventilator mode: a thought ends this long after the longest breath.
 const VENTILATOR_MARGIN: Duration = Duration::from_millis(1500);
 
+/// The locale of the spoken commands for a dictation language
+/// (ISO-639-3); empty: the language has no built-in ones.
+pub fn command_locale(language: &str) -> &'static str {
+    match language {
+        "deu" | "gsw" => "de-CH",
+        "eng" => "en",
+        _ => "",
+    }
+}
+
+/// The spoken signs built in for a dictation language, as (said,
+/// written); the shell lists them so that the user can change them.
+pub fn builtin_signs(language: &str) -> Vec<(String, String)> {
+    ikk_commands::builtin_signs(command_locale(language))
+}
+
 /// Words of the vocabulary sent with every request.
 const PROPOSALS_MAX: usize = 100;
 
@@ -152,11 +168,17 @@ pub fn start_config(settings: &Settings) -> StartConfig {
         vad_mode,
         pause: session_pause,
         quote_commands: settings.text.quote_commands,
-        command_locale: match settings.providers.language.as_str() {
-            "deu" | "gsw" => "de-CH".into(),
-            "eng" => "en".into(),
-            _ => String::new(),
-        },
+        // The user's signs for the language that is dictated.
+        signs: settings
+            .app
+            .signs
+            .get(&settings.providers.language)
+            .into_iter()
+            .flatten()
+            .filter(|s| !s.say.trim().is_empty())
+            .map(|s| (s.say.clone(), s.write.clone()))
+            .collect(),
+        command_locale: command_locale(&settings.providers.language).into(),
         flow_ms: 10,
         correction: settings.text.live_correction,
         corrector: settings.text.corrector.clone(),
@@ -196,6 +218,31 @@ mod tests {
         let c = start_config(&s);
         assert!(c.session.agreement.is_none() && !c.session.refine);
         assert!(c.session.learned.is_empty() && c.text.learned.is_empty());
+    }
+
+    #[test]
+    fn the_users_spoken_signs_go_by_dictation_language() {
+        let mut s = Settings::default();
+        let sign = |say: &str, write: &str| ikk_settings::SpokenSign {
+            say: say.into(),
+            write: write.into(),
+        };
+        s.app
+            .signs
+            .insert("deu".into(), vec![sign("Stopp", "."), sign(" ", "x")]);
+        s.app.signs.insert("fra".into(), vec![sign("virgule", ",")]);
+        s.providers.language = "deu".into();
+        assert_eq!(start_config(&s).signs, [("Stopp".to_string(), ".".to_string())]);
+        s.providers.language = "fra".into();
+        let c = start_config(&s);
+        assert_eq!(c.signs, [("virgule".to_string(), ",".to_string())]);
+        assert!(c.command_locale.is_empty());
+        s.providers.language = "eng".into();
+        assert!(start_config(&s).signs.is_empty());
+        // What the shell lists as built in.
+        assert!(builtin_signs("deu").iter().any(|(said, w)| said == "komma" && w == ","));
+        assert_eq!(builtin_signs("gsw"), builtin_signs("deu"));
+        assert!(builtin_signs("fra").is_empty());
     }
 
     #[test]

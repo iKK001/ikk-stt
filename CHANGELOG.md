@@ -8,6 +8,18 @@ build 86; the builds before it are listed here by their dates.
 
 ## 2026-12-04
 
+- **(101)** Fixed: every take of "Add and train" (saying a word five
+  times) left its microphone stream running until the app was closed.
+  The microphone stayed open, the app kept working on sound nobody
+  used, and the log filled with "audio consumer too slow, dropping
+  frames". A microphone stream now always ends when it is let go.
+  Spoken signs can be edited: General > "Spoken signs" opens a page
+  where, for each dictation language, the built-in words (Punkt, Komma,
+  Neue Zeile ...) can be switched off one by one and own words added (a
+  new word for a sign, another sign for a built-in word, a new line or
+  a new paragraph). Own words also work in a language that has no
+  built-in ones. The same in every profile; a change applies from the
+  next start of the dictation.
 - **(100)** A switch for the quotation commands, with the language (next
   to the gender colon): on, "Zitat" and "Zitat Ende" (English: "quote"
   and "end quote") set the quotation marks of the language as before;

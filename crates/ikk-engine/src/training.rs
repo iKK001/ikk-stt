@@ -122,7 +122,8 @@ pub async fn take(
             quiet_len = Duration::ZERO;
         }
     }
-    drop(capture);
+    // The microphone is closed before the upload, not left to the drop.
+    capture.stop();
     tracing::debug!(
         speech_ms = speech_len.as_millis() as u64,
         clip_ms = taken.iter().map(|f| f.duration()).sum::<Duration>().as_millis() as u64,

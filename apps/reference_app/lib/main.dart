@@ -2121,6 +2121,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _appLanguageSection(),
         const SizedBox(height: 16),
         _micSection(),
+        const SizedBox(height: 16),
+        _signsSection(),
         if (_floatingSupported) ...[const SizedBox(height: 16), _floatingSection()],
         if (_buttonsMovable) ...[const SizedBox(height: 16), _positionsSection()],
         if (BackgroundControl.supported) ...[const SizedBox(height: 16), _backgroundSection()],
@@ -2152,6 +2154,190 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
     );
+  }
+
+  // ------------------------------------------------ spoken signs
+
+  /// The user's own spoken signs of every dictation language
+  /// (`app.signs`, general: the same in every profile).
+  Map<String, dynamic> get _signs =>
+      ((_settings['app'] ??= <String, dynamic>{}) as Map<String, dynamic>)['signs'] ??= <String, dynamic>{};
+
+  /// A sign as the list shows it.
+  String _signShown(String written) => switch (written) {
+        '\n' => '↵  ${_t['signNewLine']}',
+        '\n\n' => '¶  ${_t['signNewParagraph']}',
+        ' ' => '␣',
+        _ => written,
+      };
+
+  Widget _signsSection() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(_t['signsTitle'], style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Text(_t['signsBody'], style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _openSigns,
+              icon: const Icon(Icons.edit_outlined),
+              label: Text(_t['signsOpen']),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The page of the spoken signs, one dictation language at a time: the
+  /// built-in words with a switch each, and the user's own words (a new
+  /// word for a sign, or another sign for a built-in word).
+  void _openSigns() {
+    var language = _settings['providers']['language'] as String? ?? '';
+    if (!kLanguages.containsKey(language)) language = '';
+    final say = TextEditingController();
+    final write = TextEditingController();
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => StatefulBuilder(
+          builder: (page, setPage) {
+            final small = Theme.of(page).textTheme.bodySmall;
+            final scheme = Theme.of(page).colorScheme;
+            final own = ((_signs[language] ??= <dynamic>[]) as List).cast<Map<String, dynamic>>();
+            String key(String w) => w.trim().toLowerCase();
+            Map<String, dynamic>? ownFor(String said) => own.where((e) => key(e['say'] as String) == key(said)).firstOrNull;
+            final builtin = builtinSigns(language: language);
+            // The user's own: everything with something written.
+            final added = own.where((e) => (e['write'] as String? ?? '').isNotEmpty).toList();
+            void changed() {
+              own.removeWhere((e) => (e['say'] as String).trim().isEmpty);
+              if (own.isEmpty) _signs.remove(language);
+              _saveSettings();
+              setPage(() {});
+            }
+
+            // ↵ and ¶ in the field stand for a new line and a new paragraph.
+            final written = switch (write.text.trim()) { '↵' => '\n', '¶' => '\n\n', _ => write.text.trim() };
+            final words = say.text.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
+            final canAdd = words >= 1 && words <= 3 && (written.isNotEmpty || write.text == ' ');
+            void add() {
+              final said = say.text.trim();
+              own.removeWhere((e) => key(e['say'] as String) == key(said));
+              own.add(<String, dynamic>{'say': said, 'write': write.text == ' ' ? ' ' : written});
+              say.clear();
+              write.clear();
+              changed();
+            }
+
+            return Scaffold(
+              appBar: AppBar(title: Text(_t['signsTitle'])),
+              body: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Text(_t['signsLanguage'], style: Theme.of(page).textTheme.titleSmall),
+                  DropdownButton<String>(
+                    value: language,
+                    isExpanded: true,
+                    items: kLanguages.entries.map((e) => DropdownMenuItem(value: e.key, child: Text(e.value))).toList(),
+                    onChanged: (l) => setPage(() => language = l ?? ''),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(_t['signsApply'], style: small),
+                  const SizedBox(height: 16),
+                  Text(_t['signsOwn'], style: Theme.of(page).textTheme.titleSmall),
+                  Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    Expanded(
+                      flex: 3,
+                      child: TextField(
+                        controller: say,
+                        decoration: InputDecoration(labelText: _t['signSay'], isDense: true),
+                        onChanged: (_) => setPage(() {}),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: TextField(
+                        controller: write,
+                        decoration: InputDecoration(labelText: _t['signWrite'], isDense: true),
+                        onChanged: (_) => setPage(() {}),
+                        onSubmitted: (_) => canAdd ? add() : null,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: _t['signNewLine'],
+                      icon: const Text('↵', style: TextStyle(fontSize: 20)),
+                      onPressed: () => setPage(() => write.text = '↵'),
+                    ),
+                    IconButton(
+                      tooltip: _t['signNewParagraph'],
+                      icon: const Text('¶', style: TextStyle(fontSize: 20)),
+                      onPressed: () => setPage(() => write.text = '¶'),
+                    ),
+                  ]),
+                  const SizedBox(height: 4),
+                  Text(_t['signsHint'], style: small),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: FilledButton.tonalIcon(
+                      onPressed: canAdd ? add : null,
+                      icon: const Icon(Icons.add),
+                      label: Text(_t['addWord']),
+                    ),
+                  ),
+                  for (final e in added)
+                    Row(children: [
+                      Expanded(flex: 3, child: Text(e['say'] as String)),
+                      Expanded(flex: 2, child: Text(_signShown(e['write'] as String))),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        iconSize: 20,
+                        icon: const Icon(Icons.delete_outline),
+                        tooltip: _t['remove'],
+                        onPressed: () {
+                          own.remove(e);
+                          changed();
+                        },
+                      ),
+                    ]),
+                  const SizedBox(height: 16),
+                  Text(_t['signsBuiltin'], style: Theme.of(page).textTheme.titleSmall),
+                  if (builtin.isEmpty) Text(_t['signsNone'], style: small),
+                  for (final b in builtin)
+                    // A built-in word the user gave another sign stands
+                    // above, among the user's own.
+                    if ((ownFor(b.say)?['write'] as String? ?? '').isEmpty)
+                      Row(children: [
+                        Expanded(flex: 3, child: Text(b.say)),
+                        Expanded(
+                          flex: 2,
+                          child: Text(_signShown(b.write), style: TextStyle(color: scheme.onSurfaceVariant)),
+                        ),
+                        Switch(
+                          value: ownFor(b.say) == null,
+                          onChanged: (on) {
+                            own.removeWhere((e) => key(e['say'] as String) == key(b.say));
+                            if (!on) own.add(<String, dynamic>{'say': b.say, 'write': ''});
+                            changed();
+                          },
+                        ),
+                      ]),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    ).then((_) {
+      say.dispose();
+      write.dispose();
+    });
   }
 
   // ------------------------------------------------ wizard

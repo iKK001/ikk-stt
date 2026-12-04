@@ -82,6 +82,13 @@ pub struct AppSettings {
     /// ISO 639-3 code of the app's own language ("" = English).
     #[serde(default)]
     pub language: String,
+    /// The user's own spoken signs, for each dictation language (its
+    /// ISO-639-3 code; "" = automatic): a new word for a sign, another
+    /// sign for a built-in word, or a built-in word switched off (nothing
+    /// written). They come before the built-in ones. General: the same
+    /// in every profile.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub signs: BTreeMap<String, Vec<SpokenSign>>,
 }
 
 /// What happens to the text after recognition.
@@ -124,6 +131,16 @@ pub struct TextSettings {
     /// written as words.
     #[serde(default = "default_true")]
     pub quote_commands: bool,
+}
+
+/// One spoken sign of the user: what is said (up to three words) and
+/// what is written for it; "\n" a new line, "\n\n" a new paragraph,
+/// empty: the words are written as words.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpokenSign {
+    pub say: String,
+    #[serde(default)]
+    pub write: String,
 }
 
 impl Default for TextSettings {

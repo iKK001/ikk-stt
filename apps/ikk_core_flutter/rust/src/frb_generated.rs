@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 125057930;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -21597988;
 
 // Section: executor
 
@@ -1282,6 +1282,31 @@ fn wire__crate__api__core__about_impl(
         },
     )
 }
+fn wire__crate__api__core__builtin_signs_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "builtin_signs",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_)
+            };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_language = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::core::builtin_signs(api_language))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__core__config_dir_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2072,6 +2097,18 @@ impl SseDecode for Vec<u8> {
     }
 }
 
+impl SseDecode for Vec<crate::api::core::SpokenSign> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::core::SpokenSign>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Option<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2080,6 +2117,18 @@ impl SseDecode for Option<String> {
         } else {
             return None;
         }
+    }
+}
+
+impl SseDecode for crate::api::core::SpokenSign {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_say = <String>::sse_decode(deserializer);
+        let mut var_write = <String>::sse_decode(deserializer);
+        return crate::api::core::SpokenSign {
+            say: var_say,
+            write: var_write,
+        };
     }
 }
 
@@ -2126,20 +2175,20 @@ fn pde_ffi_dispatcher_primary_impl(
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
         8 => wire__crate__api__engine__IkkEngine_events_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__core__consent_load_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__core__consent_save_impl(port, ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__core__init_app_impl(port, ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__core__list_mics_impl(port, ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__core__sealed_load_impl(port, ptr, rust_vec_len, data_len),
-        43 => wire__crate__api__core__sealed_save_impl(port, ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__core__settings_load_impl(port, ptr, rust_vec_len, data_len),
-        45 => wire__crate__api__core__settings_save_impl(port, ptr, rust_vec_len, data_len),
-        47 => wire__crate__api__training__training_take_impl(port, ptr, rust_vec_len, data_len),
-        48 => wire__crate__api__voice__voice_check_word_impl(port, ptr, rust_vec_len, data_len),
-        49 => wire__crate__api__voice__voice_record_take_impl(port, ptr, rust_vec_len, data_len),
-        50 => wire__crate__api__voice__voice_retrain_one_impl(port, ptr, rust_vec_len, data_len),
-        51 => wire__crate__api__voice__voice_train_impl(port, ptr, rust_vec_len, data_len),
-        52 => wire__crate__api__voice__voice_transcribe_take_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__core__consent_load_impl(port, ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__core__consent_save_impl(port, ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__core__init_app_impl(port, ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__core__list_mics_impl(port, ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__core__sealed_load_impl(port, ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__core__sealed_save_impl(port, ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__core__settings_load_impl(port, ptr, rust_vec_len, data_len),
+        46 => wire__crate__api__core__settings_save_impl(port, ptr, rust_vec_len, data_len),
+        48 => wire__crate__api__training__training_take_impl(port, ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__voice__voice_check_word_impl(port, ptr, rust_vec_len, data_len),
+        50 => wire__crate__api__voice__voice_record_take_impl(port, ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__voice__voice_retrain_one_impl(port, ptr, rust_vec_len, data_len),
+        52 => wire__crate__api__voice__voice_train_impl(port, ptr, rust_vec_len, data_len),
+        53 => wire__crate__api__voice__voice_transcribe_take_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2181,14 +2230,15 @@ fn pde_ffi_dispatcher_sync_impl(
         28 => wire__crate__api__engine__IkkEngine_suggest_host_impl(ptr, rust_vec_len, data_len),
         29 => wire__crate__api__engine__IkkEngine_transfer_to_target_impl(ptr, rust_vec_len, data_len),
         30 => wire__crate__api__core__about_impl(ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__core__config_dir_impl(ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__core__core_version_impl(ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__core__floating_button_supported_impl(ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__core__license_text_impl(ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__core__local_data_dir_impl(ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__core__notice_text_impl(ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__core__sealed_new_key_impl(ptr, rust_vec_len, data_len),
-        46 => wire__crate__api__core__third_party_text_impl(ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__core__builtin_signs_impl(ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__core__config_dir_impl(ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__core__core_version_impl(ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__core__floating_button_supported_impl(ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__core__license_text_impl(ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__core__local_data_dir_impl(ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__core__notice_text_impl(ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__core__sealed_new_key_impl(ptr, rust_vec_len, data_len),
+        47 => wire__crate__api__core__third_party_text_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2245,6 +2295,22 @@ impl flutter_rust_bridge::IntoDart for crate::api::core::InputDevice {
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::core::InputDevice {}
 impl flutter_rust_bridge::IntoIntoDart<crate::api::core::InputDevice> for crate::api::core::InputDevice {
     fn into_into_dart(self) -> crate::api::core::InputDevice {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::core::SpokenSign {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.say.into_into_dart().into_dart(),
+            self.write.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::core::SpokenSign {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::core::SpokenSign> for crate::api::core::SpokenSign {
+    fn into_into_dart(self) -> crate::api::core::SpokenSign {
         self
     }
 }
@@ -2393,6 +2459,16 @@ impl SseEncode for Vec<u8> {
     }
 }
 
+impl SseEncode for Vec<crate::api::core::SpokenSign> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::core::SpokenSign>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2400,6 +2476,14 @@ impl SseEncode for Option<String> {
         if let Some(value) = self {
             <String>::sse_encode(value, serializer);
         }
+    }
+}
+
+impl SseEncode for crate::api::core::SpokenSign {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.say, serializer);
+        <String>::sse_encode(self.write, serializer);
     }
 }
 

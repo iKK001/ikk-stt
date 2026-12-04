@@ -131,10 +131,95 @@ pub fn apply_inline(text: &str, locale: &str, quotes: (&str, &str)) -> Option<In
     apply_inline_with(text, locale, quotes, true)
 }
 
-/// [`apply_inline`] with the quotation commands on a switch: with
-/// `quote_commands` off, "Zitat" and "Zitat Ende" (and the other words
-/// for the marks) are words like any other.
+/// What a user changed about the spoken signs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rules {
+    /// Off: "Zitat" and "Zitat Ende" (and the other words for the marks)
+    /// are words like any other.
+    pub quote_commands: bool,
+    /// The user's own spoken signs as (said, written), up to three words
+    /// said. They come before the built-in ones: a new word for a sign,
+    /// another sign for a built-in word, or, with nothing written, a
+    /// built-in word switched off (it is then written as a word).
+    /// Written "\n" is a new line, "\n\n" a new paragraph.
+    pub signs: Vec<(String, String)>,
+}
+
+impl Default for Rules {
+    fn default() -> Self {
+        Self {
+            quote_commands: true,
+            signs: Vec::new(),
+        }
+    }
+}
+
+/// [`match_command`] under the user's [`Rules`].
+pub fn match_command_rules(text: &str, locale: &str, rules: &Rules) -> Option<Intent> {
+    let t = norm(text);
+    if t.is_empty() {
+        return None;
+    }
+    if let Some((_, written)) = rules.signs.iter().find(|(said, _)| norm(said) == t) {
+        return match written.as_str() {
+            "" => None,
+            "\n" => Some(Intent::NewLine),
+            "\n\n" => Some(Intent::NewParagraph),
+            w => Some(Intent::Punctuation(w.to_string())),
+        };
+    }
+    match_command(text, locale).filter(|i| rules.quote_commands || !is_quote_command(i))
+}
+
+/// The spoken signs this build knows for `locale`, as (said, written):
+/// the punctuation words, the new line and the new paragraph. The words
+/// for the quotation marks are not among them (they depend on the
+/// dictation language and have a switch of their own).
+pub fn builtin_signs(locale: &str) -> Vec<(String, String)> {
+    let own = |list: &[(&str, &str)]| {
+        list.iter()
+            .map(|(s, w)| (s.to_string(), w.to_string()))
+            .collect::<Vec<_>>()
+    };
+    if locale == "en" {
+        return own(EN_SIGNS);
+    }
+    if !locale.starts_with("de") {
+        return Vec::new();
+    }
+    let mut out = own(&[("neue zeile", "\n"), ("neuer absatz", "\n\n")]);
+    out.extend(own(PUNCTUATION));
+    out
+}
+
+/// English: what [`match_command`] writes for a spoken sign.
+const EN_SIGNS: &[(&str, &str)] = &[
+    ("new line", "\n"),
+    ("new paragraph", "\n\n"),
+    ("period", "."),
+    ("full stop", "."),
+    ("comma", ","),
+    ("question mark", "?"),
+    ("exclamation mark", "!"),
+    ("colon", ":"),
+    ("semicolon", ";"),
+];
+
+/// [`apply_inline`] with the quotation commands on a switch.
 pub fn apply_inline_with(text: &str, locale: &str, quotes: (&str, &str), quote_commands: bool) -> Option<Inline> {
+    apply_inline_rules(
+        text,
+        locale,
+        quotes,
+        &Rules {
+            quote_commands,
+            signs: Vec::new(),
+        },
+    )
+}
+
+/// [`apply_inline`] under the user's [`Rules`].
+pub fn apply_inline_rules(text: &str, locale: &str, quotes: (&str, &str), rules: &Rules) -> Option<Inline> {
     let words: Vec<&str> = text.split_whitespace().collect();
     if words.len() < 2 {
         return None;
@@ -150,9 +235,7 @@ pub fn apply_inline_with(text: &str, locale: &str, quotes: (&str, &str), quote_c
                 continue;
             }
             let phrase = words[i..i + k].join(" ");
-            let found = match_command(&phrase, locale)
-                .filter(inline_ok)
-                .filter(|i| quote_commands || !is_quote_command(i));
+            let found = match_command_rules(&phrase, locale, rules).filter(inline_ok);
             if let Some(intent) = found {
                 matched = Some((k, intent));
                 break;
@@ -738,6 +821,53 @@ mod tests {
         assert!(apply_inline("ganz normale Wörter hier", "de-CH", q).is_none());
         // Cursor commands are never signs.
         assert!(apply_inline("gehe zum Zeilenende bitte", "de-CH", q).is_none());
+    }
+
+    #[test]
+    fn the_listed_signs_are_the_ones_matched() {
+        for locale in ["de-CH", "en"] {
+            let signs = builtin_signs(locale);
+            assert!(signs.len() >= 9, "{locale}");
+            for (said, written) in signs {
+                let want = match written.as_str() {
+                    "\n" => Intent::NewLine,
+                    "\n\n" => Intent::NewParagraph,
+                    w => Intent::Punctuation(w.to_string()),
+                };
+                assert_eq!(match_command(&said, locale), Some(want), "{locale}: {said}");
+            }
+        }
+        assert!(builtin_signs("fr").is_empty());
+    }
+
+    #[test]
+    fn the_users_own_signs_come_first() {
+        let q = ("„", "“");
+        let rules = Rules {
+            quote_commands: true,
+            signs: vec![
+                // A new word for a sign, another sign for a built-in
+                // word, a built-in word switched off, a new line.
+                ("Stopp".into(), ".".into()),
+                ("Gedankenstrich".into(), "—".into()),
+                ("Komma".into(), String::new()),
+                ("weiter unten".into(), "\n".into()),
+            ],
+        };
+        let r = apply_inline_rules("das ist gut Stopp und jetzt Gedankenstrich fertig", "de-CH", q, &rules).unwrap();
+        assert_eq!(r.text, "das ist gut. Und jetzt — fertig");
+        let r = apply_inline_rules("ein Komma hier weiter unten neu Punkt", "de-CH", q, &rules).unwrap();
+        assert_eq!(r.text, "ein Komma hier\nNeu.");
+        // Without the rules everything is as built in.
+        let r = apply_inline("ein Komma hier Punkt", "de-CH", q).unwrap();
+        assert_eq!(r.text, "ein, hier.");
+        // A language without built-in commands gets its own signs too.
+        let fr = Rules {
+            quote_commands: true,
+            signs: vec![("virgule".into(), ",".into()), ("point".into(), ".".into())],
+        };
+        let r = apply_inline_rules("bonjour virgule ça va point", "", q, &fr).unwrap();
+        assert_eq!(r.text, "bonjour, ça va.");
     }
 
     #[test]

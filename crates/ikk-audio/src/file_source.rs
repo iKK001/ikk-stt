@@ -32,6 +32,13 @@ pub struct FileCapture {
     thread: Option<JoinHandle<()>>,
 }
 
+/// Let go without `stop`: the reading thread ends too.
+impl Drop for FileCapture {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+}
+
 impl Capture for FileCapture {
     fn frames(&mut self) -> &mut tokio::sync::mpsc::Receiver<AudioFrame> {
         &mut self.frames
