@@ -2546,9 +2546,9 @@ class _HomeScreenState extends State<HomeScreen> {
     ];
   }
 
-  /// A personal profile with impaired speech: only there are heard
-  /// forms swapped, so only there is a word said five times.
-  bool get _canTrain =>
+  /// A personal profile with impaired speech: only there is each moment
+  /// read several times, and only there can heard forms be swapped.
+  bool get _canReplace =>
       !_profiles.activeIsDefault && (_settings['sound'] as Map<String, dynamic>)['impaired_voice'] != false;
 
   /// The words of the field, one or several separated by commas, into
@@ -2574,8 +2574,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final words = (t['words'] as List).cast<Map<String, dynamic>>();
     final text = _settings['text'] as Map<String, dynamic>;
     final hasKey = _keyTail != null;
-    final canTrain = _canTrain;
+    final canReplace = _canReplace;
     final trained = words.any((e) => ((e['heard'] as List?) ?? const []).isNotEmpty);
+    final entered = _trainCtl.text.trim();
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -2584,7 +2585,7 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             Text(_t['vocabTitle'], style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 4),
-            Text(_t[canTrain ? 'vocabBodyTrain' : 'vocabBody'], style: Theme.of(context).textTheme.bodySmall),
+            Text(_t['vocabBodyTrain'], style: Theme.of(context).textTheme.bodySmall),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(_t['proposalsSwitch']),
@@ -2595,51 +2596,57 @@ class _HomeScreenState extends State<HomeScreen> {
                 _saveSettings();
               },
             ),
-            if (canTrain)
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(_t['replaceSwitch']),
-                subtitle: Text(_t[trained ? 'replaceSwitchBody' : 'replaceNeedsTraining']),
-                value: trained && t['enabled'] != false,
-                onChanged: trained
-                    ? (b) {
-                        t['enabled'] = b;
-                        _saveSettings();
-                      }
-                    : null,
+            // Always shown; it can be turned on once a word was said five
+            // times, in a personal profile with impaired speech.
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(_t['replaceSwitch']),
+              subtitle: Text(_t[!canReplace
+                  ? 'replaceNeedsImpaired'
+                  : (trained ? 'replaceSwitchBody' : 'replaceNeedsTraining')]),
+              value: canReplace && trained && t['enabled'] != false,
+              onChanged: canReplace && trained
+                  ? (b) {
+                      t['enabled'] = b;
+                      _saveSettings();
+                    }
+                  : null,
+            ),
+            TextField(
+              controller: _trainCtl,
+              decoration: InputDecoration(
+                labelText: _t['vocabWord'],
+                hintText: _t['wordHint'],
+                suffixIcon: _clearX(_trainCtl, onChanged: (_) => setState(() {})),
               ),
-            Row(children: [
-              Expanded(
-                child: TextField(
-                  controller: _trainCtl,
-                  decoration: InputDecoration(
-                    labelText: _t['vocabWord'],
-                    hintText: _t['wordHint'],
-                    suffixIcon: _clearX(_trainCtl, onChanged: (_) => setState(() {})),
-                  ),
-                  onChanged: (_) => setState(() {}),
-                  onSubmitted: _addWords,
+              onChanged: (_) => setState(() {}),
+              onSubmitted: _addWords,
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.tonalIcon(
+                  onPressed: entered.isEmpty ? null : () => _addWords(_trainCtl.text),
+                  icon: const Icon(Icons.add),
+                  label: Text(_t['addWord']),
                 ),
-              ),
-              const SizedBox(width: 8),
-              FilledButton.tonalIcon(
-                onPressed: _trainCtl.text.trim().isEmpty ? null : () => _addWords(_trainCtl.text),
-                icon: const Icon(Icons.add),
-                label: Text(_t['addWord']),
-              ),
-              if (canTrain) ...[
-                const SizedBox(width: 8),
+                // One word, said five times to the speech service in use.
                 FilledButton.icon(
-                  onPressed: hasKey && _state != 'Listening' && _trainCtl.text.trim().isNotEmpty
-                      ? () => _trainWord(_trainCtl.text.trim())
+                  onPressed: hasKey && _state != 'Listening' && entered.isNotEmpty && !entered.contains(',')
+                      ? () async {
+                          await _trainWord(entered);
+                          if (mounted) setState(() => _trainCtl.clear());
+                        }
                       : null,
                   icon: const Icon(Icons.mic),
-                  label: Text(_t['sayIt5']),
+                  label: Text(_t['addAndTrain']),
                 ),
               ],
-            ]),
-            if (canTrain && !hasKey) Padding(padding: const EdgeInsets.only(top: 4), child: Text(_t['enterKeyFirst'])),
-            if (canTrain) ..._teachFromText(words),
+            ),
+            if (!hasKey) Padding(padding: const EdgeInsets.only(top: 4), child: Text(_t['enterKeyFirst'])),
+            if (canReplace) ..._teachFromText(words),
             const SizedBox(height: 8),
             // The words have a page of their own (per profile).
             OutlinedButton.icon(
@@ -2663,6 +2670,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _openTrainedWords() {
     // '' stands for the forms without a service.
     var shown = _provider;
+    final search = TextEditingController();
     Navigator.push(
       context,
       MaterialPageRoute<void>(
@@ -2671,7 +2679,8 @@ class _HomeScreenState extends State<HomeScreen> {
             final t = _training();
             final words = (t['words'] as List).cast<Map<String, dynamic>>();
             final hasKey = _keyTail != null;
-            final canTrain = _canTrain;
+            final scheme = Theme.of(page).colorScheme;
+            final small = Theme.of(page).textTheme.bodySmall;
             List<Map<String, dynamic>> formsOf(Map<String, dynamic> e) =>
                 ((e['heard'] as List?) ?? const []).cast<Map<String, dynamic>>();
             final withForms = {
@@ -2684,6 +2693,10 @@ class _HomeScreenState extends State<HomeScreen> {
               if (withForms.contains('')) '',
             ];
             if (!services.contains(shown)) shown = _provider;
+            // In the order of the alphabet, and only what the search finds.
+            final wanted = search.text.trim().toLowerCase();
+            final listed = words.where((e) => (e['word'] as String).toLowerCase().contains(wanted)).toList()
+              ..sort((a, b) => (a['word'] as String).toLowerCase().compareTo((b['word'] as String).toLowerCase()));
             void changed() {
               _saveSettings();
               setPage(() {});
@@ -2696,16 +2709,25 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               body: words.isEmpty
                   ? Center(child: Text(_t['noVocab']))
-                  : ListView.separated(
-                      padding: const EdgeInsets.all(16),
-                      itemCount: words.length + 1,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
-                      itemBuilder: (_, n) {
-                        if (n == 0) {
-                          // Nothing was said yet: no services to choose from.
-                          if (withForms.isEmpty) return const SizedBox.shrink();
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
+                  : Column(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                          child: TextField(
+                            controller: search,
+                            decoration: InputDecoration(
+                              isDense: true,
+                              prefixIcon: const Icon(Icons.search),
+                              hintText: _t['searchVocab'],
+                              suffixIcon: _clearX(search, onChanged: (_) => setPage(() {})),
+                            ),
+                            onChanged: (_) => setPage(() {}),
+                          ),
+                        ),
+                        // Nothing was said yet: no services to choose from.
+                        if (withForms.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -2715,6 +2737,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   children: [
                                     for (final s in services)
                                       ChoiceChip(
+                                        visualDensity: VisualDensity.compact,
                                         label: Text(s.isEmpty
                                             ? _t['formsEarlier']
                                             : (s == _provider ? _t.fmt('serviceInUse', {'p': _providerName(s)}) : _providerName(s))),
@@ -2723,65 +2746,75 @@ class _HomeScreenState extends State<HomeScreen> {
                                       ),
                                   ],
                                 ),
-                                const SizedBox(height: 6),
-                                Text(_t['formsPerService'], style: Theme.of(page).textTheme.bodySmall),
+                                const SizedBox(height: 4),
+                                Text(_t['formsPerService'], style: small),
                               ],
                             ),
-                          );
-                        }
-                        final e = words[n - 1];
-                        final all = formsOf(e);
-                        final heard = all.where((f) => (f['provider'] ?? '') == shown).toList();
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 6),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(e['word'] as String, style: Theme.of(page).textTheme.titleMedium),
-                                    Text(
-                                      heard.isEmpty
-                                          ? (all.isEmpty
-                                              ? _t['noHeardForms']
-                                              : (shown.isEmpty ? '–' : _t.fmt('noFormFrom', {'p': _providerName(shown)})))
-                                          : _t.fmt('heardAs', {
+                          ),
+                        Expanded(
+                          child: ListView.separated(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 8, 16),
+                            itemCount: listed.length,
+                            separatorBuilder: (_, _) => const Divider(height: 1),
+                            itemBuilder: (_, n) {
+                              final e = listed[n];
+                              final heard = formsOf(e).where((f) => (f['provider'] ?? '') == shown).toList();
+                              return Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(e['word'] as String, style: Theme.of(page).textTheme.bodyMedium),
+                                        if (heard.isNotEmpty)
+                                          Text(
+                                            _t.fmt('heardAs', {
                                               's': heard.map((f) => '${f['text']} ×${f['count'] ?? 1}').join(', '),
                                             }),
+                                            style: small?.copyWith(color: scheme.onSurfaceVariant),
+                                          ),
+                                      ],
                                     ),
-                                  ],
-                                ),
-                              ),
-                              if (canTrain)
-                              IconButton(
-                                icon: const Icon(Icons.play_arrow),
-                                tooltip: _t['sayAgain'],
-                                onPressed: hasKey && _state != 'Listening'
-                                    ? () async {
-                                        await _trainWord(e['word'] as String);
-                                        setPage(() {});
-                                      }
-                                    : null,
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.delete_outline),
-                                tooltip: _t['remove'],
-                                onPressed: () {
-                                  (t['words'] as List).remove(e);
-                                  changed();
-                                },
-                              ),
-                            ],
+                                  ),
+                                  // Filled: the shown service has heard forms
+                                  // of the word. A tap says the word five times.
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    iconSize: 20,
+                                    icon: Icon(
+                                      heard.isEmpty ? Icons.mic_none : Icons.record_voice_over,
+                                      color: heard.isEmpty ? scheme.onSurfaceVariant : scheme.primary,
+                                    ),
+                                    tooltip: _t[heard.isEmpty ? 'untrainedTip' : 'trainedTip'],
+                                    onPressed: hasKey && _state != 'Listening'
+                                        ? () async {
+                                            await _trainWord(e['word'] as String);
+                                            setPage(() {});
+                                          }
+                                        : null,
+                                  ),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    iconSize: 20,
+                                    icon: const Icon(Icons.delete_outline),
+                                    tooltip: _t['remove'],
+                                    onPressed: () {
+                                      (t['words'] as List).remove(e);
+                                      changed();
+                                    },
+                                  ),
+                                ],
+                              );
+                            },
                           ),
-                        );
-                      },
+                        ),
+                      ],
                     ),
             );
           },
         ),
       ),
-    );
+    ).then((_) => search.dispose());
   }
 
   /// The floating buttons' look in the cards: a grey disc, a black glyph.

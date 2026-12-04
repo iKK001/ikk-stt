@@ -15,15 +15,23 @@ build 86; the builds before it are listed here by their dates.
   as words to expect (the first 100 with every request). "Replace what
   was misheard": for a word that was also said five times, what the
   service hears for it is written as the word; the switch can be turned
-  on once a word is trained. Words are added one or several at a time;
-  the vocabulary entered before joins the list by itself.
-  Saying a word five times and the replacing belong to impaired speech
-  and show only there, as do the speech tricks (agreed words, re-check,
-  quick text); with clear speech they are not used either.
+  on once a word is trained, in a personal profile with impaired speech
+  (the card says what is missing). Two buttons: "Add" (one or several
+  words) and "Add and train" (the word is said five times). The
+  vocabulary entered before joins the list by itself.
+  The page of the vocabulary is denser, sorted, and has a search field;
+  an icon in each row shows whether the word has heard forms and says
+  it five times when tapped.
+  The speech tricks (agreed words, re-check, quick text) show only with
+  impaired speech; with clear speech they and the replacing are not
+  used.
   Each heard form of a trained word is stored with the speech service
   that returned it and is used only with that service; forms from before
   are used with every service. The page of the vocabulary has chips for
   the services with forms.
+  Speaking on a ventilator: a word of the vocabulary that a breath
+  broke into parts is put together again, like a dictionary word (names
+  and terms are in no dictionary).
   "Teach from the last text": a selection can be taken back with Cancel,
   with a tap beside the controls, or by tapping the one selected word
   again.

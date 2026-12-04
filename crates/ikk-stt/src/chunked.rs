@@ -1261,10 +1261,14 @@ async fn run_ordered(
             _ => cfg.language.clone(),
         }
     };
+    // The speaker's own words count as words too: a name broken by a
+    // breath ("Kor ner") is in no dictionary.
+    let own: std::collections::HashSet<String> = cfg.vocabulary.iter().map(|w| w.to_lowercase()).collect();
+    let own = &own;
     let join = cfg.breath.and_then(|b| b.is_word).map(|is_word| {
         move |text: &str| {
             let language = breath_language(text);
-            ikk_text::join_word_parts(text, &|w| is_word(w, &language))
+            ikk_text::join_word_parts(text, &|w| is_word(w, &language) || own.contains(&w.to_lowercase()))
         }
     });
     // When each upload went out, for the latency line in the log.
@@ -1451,7 +1455,9 @@ async fn run_ordered(
                             if answer.text != before {
                                 info!(seq, %before, after = %answer.text, "word parts joined");
                             }
-                            join_timed(&mut answer.words, &|w| is_word(w, &language));
+                            join_timed(&mut answer.words, &|w| {
+                                is_word(w, &language) || own.contains(&w.to_lowercase())
+                            });
                         }
                         let text = ikk_text::apply_text(&cfg.learned, &answer.text, true);
                         heard_so_far = if last { String::new() } else { answer.text.clone() };

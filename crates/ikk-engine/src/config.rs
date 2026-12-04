@@ -68,6 +68,7 @@ pub fn start_config(settings: &Settings) -> StartConfig {
         }
     }
     session.hints = settings.text.word_proposals;
+    session.vocabulary = settings.text.training.vocabulary();
     session.learned = learned.clone();
     session.endpointing = Duration::from_millis(settings.sound.vad.silence_duration_ms as u64);
     session.chunk_interval = Duration::from_millis(settings.sound.vad.chunk_interval_ms as u64);
@@ -248,6 +249,27 @@ mod tests {
         assert!(c.text.broken_words);
         settings.sound.ventilator.join_words = false;
         assert!(start_config(&settings).session.breath.unwrap().is_word.is_none());
+    }
+
+    #[test]
+    fn a_vocabulary_word_broken_by_a_breath_is_joined_too() {
+        let mut s = Settings::default();
+        s.text.training.add_word("Korner");
+        // The session gets the words whatever the two switches say.
+        s.text.word_proposals = false;
+        s.text.training.enabled = false;
+        let own = start_config(&s).session.vocabulary;
+        assert_eq!(own, ["Korner"]);
+        // As the session joins: the dictionary or one of the own words.
+        let join = |t: &str| {
+            ikk_text::join_word_parts(t, &|w| {
+                ikk_ondevice::is_word(w, "deu") || own.iter().any(|o| o.to_lowercase() == w.to_lowercase())
+            })
+        };
+        assert_eq!(join("Herr Kor ner kommt"), "Herr Korner kommt");
+        // Without the word in the vocabulary the parts stay apart.
+        let plain = |t: &str| ikk_text::join_word_parts(t, &|w| ikk_ondevice::is_word(w, "deu"));
+        assert_eq!(plain("Herr Kor ner kommt"), "Herr Kor ner kommt");
     }
 
     #[test]

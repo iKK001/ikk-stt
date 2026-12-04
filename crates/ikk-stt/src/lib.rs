@@ -125,6 +125,10 @@ pub struct SessionConfig {
     /// heard forms are swapped in every result, and the ones resembling
     /// the thought so far go along as hints where the provider takes any.
     pub learned: Vec<ikk_text::LearnedWord>,
+    /// The speaker's own words (names, terms): words no dictionary has.
+    /// With `breath`, parts written apart that make one of them are
+    /// joined like the parts of a dictionary word.
+    pub vocabulary: Vec<String>,
     /// The trained words resembling the thought so far go along as hints
     /// (the user's switch for word proposals).
     pub hints: bool,
@@ -188,6 +192,7 @@ impl SessionConfig {
             agreement: None,
             breath: None,
             learned: Vec::new(),
+            vocabulary: Vec::new(),
             hints: true,
         }
     }
