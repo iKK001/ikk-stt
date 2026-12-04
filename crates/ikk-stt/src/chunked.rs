@@ -1334,7 +1334,12 @@ async fn run_ordered(
             // Trained words resembling the thought so far go along as hints
             // (providers without hints ignore them).
             let mut cfg_req = cfg.clone();
-            for h in ikk_text::similar_hints(&cfg.learned, &heard_so_far, 10) {
+            let hints = if cfg.hints {
+                ikk_text::similar_hints(&cfg.learned, &heard_so_far, 10)
+            } else {
+                Vec::new()
+            };
+            for h in hints {
                 if !cfg_req.keywords.iter().any(|(k, _)| k == &h) {
                     debug!(hint = %h, "learned word sent as hint");
                     cfg_req.keywords.push((h, 5));

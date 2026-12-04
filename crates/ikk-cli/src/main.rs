@@ -466,17 +466,28 @@ async fn main() -> anyhow::Result<()> {
                 let path = settings_path()?;
                 let mut stored = ikk_settings::Settings::load(&path).unwrap_or_default();
                 for h in &heard {
-                    stored.text.training.learn(&word, h);
+                    stored.text.training.learn(&word, h, &provider);
                 }
                 if always {
-                    stored.text.training.learn(&word, "");
+                    stored.text.training.learn(&word, "", &provider);
                     if let Some(e) = stored.text.training.words.iter_mut().find(|e| e.word == word) {
                         e.always = true;
                     }
                 }
                 stored.save(&path)?;
                 if let Some(e) = stored.text.training.words.iter().find(|e| e.word == word) {
-                    let forms: Vec<String> = e.heard.iter().map(|h| format!("{} ×{}", h.text, h.count)).collect();
+                    let forms: Vec<String> = e
+                        .heard
+                        .iter()
+                        .map(|h| {
+                            format!(
+                                "{} ×{} ({})",
+                                h.text,
+                                h.count,
+                                if h.provider.is_empty() { "any" } else { &h.provider }
+                            )
+                        })
+                        .collect();
                     println!("«{word}»: heard as {}", forms.join(", "));
                 }
                 return Ok(());
@@ -510,7 +521,7 @@ async fn main() -> anyhow::Result<()> {
                     Ok(heard) if heard.is_empty() => println!("  heard nothing in it"),
                     Ok(heard) => {
                         println!("  heard: {heard}");
-                        settings.text.training.learn(&word, &heard);
+                        settings.text.training.learn(&word, &heard, &provider);
                     }
                     Err(e) => println!("  {e}"),
                 }
@@ -521,7 +532,18 @@ async fn main() -> anyhow::Result<()> {
             stored.text.training = settings.text.training.clone();
             stored.save(&path)?;
             if let Some(e) = settings.text.training.words.iter().find(|e| e.word == word) {
-                let forms: Vec<String> = e.heard.iter().map(|h| format!("{} ×{}", h.text, h.count)).collect();
+                let forms: Vec<String> = e
+                    .heard
+                    .iter()
+                    .map(|h| {
+                        format!(
+                            "{} ×{} ({})",
+                            h.text,
+                            h.count,
+                            if h.provider.is_empty() { "any" } else { &h.provider }
+                        )
+                    })
+                    .collect();
                 println!(
                     "«{word}»: heard as {}",
                     if forms.is_empty() {
@@ -608,7 +630,7 @@ async fn main() -> anyhow::Result<()> {
                 span: span_ms.map_or(ikk_stt::Agreement::DEFAULT_SPAN, |s| Duration::from_millis(s as u64)),
             });
             cfg.keywords = keywords.into_iter().filter(|k| !k.is_empty()).map(|k| (k, 5)).collect();
-            cfg.learned = settings.text.training.learned_words();
+            cfg.learned = settings.text.training.learned_words(&provider);
             cfg.chunk_interval = Duration::from_millis(chunk_ms.unwrap_or(settings.sound.vad.chunk_interval_ms) as u64);
             let pause = pause_ms.unwrap_or(settings.sound.vad.silence_duration_ms);
             cfg.endpointing = Duration::from_millis(pause as u64);

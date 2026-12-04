@@ -13,6 +13,9 @@ use crate::StartConfig;
 /// Ventilator mode: a thought ends this long after the longest breath.
 const VENTILATOR_MARGIN: Duration = Duration::from_millis(1500);
 
+/// Words of the vocabulary sent with every request.
+const PROPOSALS_MAX: usize = 100;
+
 /// The correction button's request from the settings.
 pub fn correct_request(settings: &Settings) -> crate::CorrectRequest {
     crate::CorrectRequest {
@@ -29,6 +32,16 @@ pub fn correct_request(settings: &Settings) -> crate::CorrectRequest {
 /// provider. Credentials are not part of settings; the engine injects them.
 pub fn start_config(settings: &Settings) -> StartConfig {
     let opts = settings.active_options();
+    // Clear speech is the plain pipeline: the means made for impaired
+    // speech (agreed words, the re-check, trained words) are used only
+    // with the impaired-voice setup, whatever the file still holds for
+    // them. The app shows their settings only there.
+    let impaired = settings.sound.impaired_voice;
+    let learned = if impaired {
+        settings.text.training.learned_words(&settings.providers.active)
+    } else {
+        Vec::new()
+    };
     let mut session = SessionConfig::new(settings.providers.active.clone());
     session.language = settings.providers.language.clone();
     session.model = opts.model.clone();
@@ -36,13 +49,31 @@ pub fn start_config(settings: &Settings) -> StartConfig {
         SettingsTransfer::Streaming => TransferMode::Streaming,
         SettingsTransfer::Batch => TransferMode::Batch,
     };
-    session.keywords = opts.keywords.iter().map(|k| (k.clone(), 5)).collect();
-    session.learned = settings.text.training.learned_words();
+    // Word proposals: the profile's vocabulary goes to the service as
+    // words to expect, the first PROPOSALS_MAX of the list with every
+    // request (a request has room for only so many); with impaired
+    // speech the words resembling what was just heard join them, from
+    // however long a list. Switched off: no word is sent.
+    if settings.text.word_proposals {
+        let mut words = settings.text.training.vocabulary();
+        // A file not yet migrated (`Settings::migrate` moves these).
+        words.extend(opts.keywords.iter().cloned());
+        for w in words {
+            if session.keywords.len() >= PROPOSALS_MAX {
+                break;
+            }
+            if !session.keywords.iter().any(|(k, _)| k == &w) {
+                session.keywords.push((w, 5));
+            }
+        }
+    }
+    session.hints = settings.text.word_proposals;
+    session.learned = learned.clone();
     session.endpointing = Duration::from_millis(settings.sound.vad.silence_duration_ms as u64);
     session.chunk_interval = Duration::from_millis(settings.sound.vad.chunk_interval_ms as u64);
-    session.refine = settings.sound.vad.refine;
+    session.refine = impaired && settings.sound.vad.refine;
     session.refine_preview = !settings.sound.vad.type_quick_text;
-    session.agreement = settings.sound.vad.agreement.then(|| ikk_stt::Agreement {
+    session.agreement = (impaired && settings.sound.vad.agreement).then(|| ikk_stt::Agreement {
         step: Duration::from_millis(settings.sound.vad.agreement_step_ms.max(500) as u64),
         windows: settings.sound.vad.agreement_windows.max(1) as usize,
         span: Duration::from_millis(settings.sound.vad.agreement_span_ms.max(3000) as u64),
@@ -111,7 +142,7 @@ pub fn start_config(settings: &Settings) -> StartConfig {
             auto_punctuation: false,
             auto_casing: false,
             vocabulary: Vec::new(),
-            learned: settings.text.training.learned_words(),
+            learned,
             gender_colon: Vec::new(),
             gender_colon_auto: settings.text.gender_colon_auto
                 && matches!(settings.providers.language.as_str(), "deu" | "gsw"),
@@ -135,6 +166,35 @@ pub fn start_config(settings: &Settings) -> StartConfig {
 mod tests {
     use super::*;
     use ikk_settings::ProviderOptions;
+
+    #[test]
+    fn means_for_impaired_speech_are_left_out_for_clear_speech() {
+        let mut s = Settings::default();
+        s.sound.vad.agreement = true;
+        s.sound.vad.refine = true;
+        s.text.training.enabled = true;
+        s.text.training.learn("Zürich", "Sirich", &s.providers.active.clone());
+        s.sound.impaired_voice = true;
+        let c = start_config(&s);
+        assert!(c.session.agreement.is_some() && c.session.refine);
+        assert_eq!(c.session.learned.len(), 1);
+        assert_eq!(c.text.learned.len(), 1);
+        // Word proposals off: the vocabulary and the hints stay here.
+        s.text.training.add_word("Korner");
+        // Every word of the list is a proposal, trained or not.
+        assert_eq!(start_config(&s).session.keywords.len(), 2);
+        s.text.word_proposals = false;
+        let c = start_config(&s);
+        assert!(c.session.keywords.is_empty() && !c.session.hints);
+        // The trained word still swaps on the device.
+        assert_eq!(c.session.learned.iter().filter(|l| !l.heard.is_empty()).count(), 1);
+        s.text.word_proposals = true;
+        // The same file with clear speech chosen: none of it is used.
+        s.sound.impaired_voice = false;
+        let c = start_config(&s);
+        assert!(c.session.agreement.is_none() && !c.session.refine);
+        assert!(c.session.learned.is_empty() && c.text.learned.is_empty());
+    }
 
     #[test]
     fn maps_defaults() {

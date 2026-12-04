@@ -8,6 +8,25 @@ build 86; the builds before it are listed here by their dates.
 
 ## 2026-12-04
 
+- **(99)** One vocabulary. The personal vocabulary (so far a field with
+  the language) and the training (so far a card of its own) are one card
+  "Vocabulary" above the ventilator card, with one list of words and two
+  switches. "Send as word proposals": the words go to the speech service
+  as words to expect (the first 100 with every request). "Replace what
+  was misheard": for a word that was also said five times, what the
+  service hears for it is written as the word; the switch can be turned
+  on once a word is trained. Words are added one or several at a time;
+  the vocabulary entered before joins the list by itself.
+  Saying a word five times and the replacing belong to impaired speech
+  and show only there, as do the speech tricks (agreed words, re-check,
+  quick text); with clear speech they are not used either.
+  Each heard form of a trained word is stored with the speech service
+  that returned it and is used only with that service; forms from before
+  are used with every service. The page of the vocabulary has chips for
+  the services with forms.
+  "Teach from the last text": a selection can be taken back with Cancel,
+  with a tap beside the controls, or by tapping the one selected word
+  again.
 - **(98)** An exported profile file is named `<name>_profile.json`, with
   the spaces of the name as underscores (`Anna_Muster_profile.json`).
 - **(97)** Zitat / Zitat Ende (and the other quotation commands): where

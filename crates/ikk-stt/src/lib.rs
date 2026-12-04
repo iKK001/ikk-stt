@@ -125,6 +125,9 @@ pub struct SessionConfig {
     /// heard forms are swapped in every result, and the ones resembling
     /// the thought so far go along as hints where the provider takes any.
     pub learned: Vec<ikk_text::LearnedWord>,
+    /// The trained words resembling the thought so far go along as hints
+    /// (the user's switch for word proposals).
+    pub hints: bool,
     /// The speaker is on a ventilator: pauses up to `longest` belong to
     /// the sentence, also inside a word (batch sessions).
     pub breath: Option<BreathPauses>,
@@ -185,6 +188,7 @@ impl SessionConfig {
             agreement: None,
             breath: None,
             learned: Vec::new(),
+            hints: true,
         }
     }
 }

@@ -90,11 +90,6 @@ class _HomeScreenState extends State<HomeScreen> {
   // Azure keys belong to a region (where the Speech resource was created).
   final _regionCtl = TextEditingController(text: 'switzerlandnorth');
   final _replayCtl = TextEditingController();
-  final _vocabCtl = TextEditingController();
-  final _vocabFocus = FocusNode();
-  bool get _vocabFocused => _vocabFocus.hasFocus;
-  bool _vocabDirty = false;
-  Timer? _vocabTimer;
   static const _replayPrefix = 'file:';
   bool _keyStored = false;
   // Last four characters of the stored key, so the user can tell which key
@@ -153,9 +148,6 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _vocabFocus.addListener(() {
-      if (!_vocabFocus.hasFocus) _saveVocab();
-    });
     _init();
   }
 
@@ -1519,18 +1511,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// The profile's own words for the recogniser changed: kept in the
-  /// settings and saved shortly after, so no Enter or click elsewhere is
-  /// needed.
-  void _vocabChanged(Map opts, String v) {
-    final o = Map<String, dynamic>.from(opts);
-    o['keywords'] = v.split(',').map((w) => w.trim()).where((w) => w.isNotEmpty).toList();
-    (_settings['providers']['options'] as Map<String, dynamic>)[_provider] = o;
-    _vocabDirty = true;
-    _vocabTimer?.cancel();
-    _vocabTimer = Timer(const Duration(milliseconds: 600), _saveVocab);
-  }
-
   /// One message at a time: a new one takes the place of whatever is
   /// showing or waiting, instead of queueing behind it — queued messages
   /// came up one after the other long after their moment (a profile name
@@ -1849,14 +1829,18 @@ class _HomeScreenState extends State<HomeScreen> {
     } catch (_) {}
     final p = _profiles.imported(data, fallbackTitle: _t['newProfile'], providers: _providers);
     if (p == null) return _snack(_t['importNotProfile']);
+    final id = p['id'] as String;
     try {
       await settingsSave(path: _settingsPath, json: jsonEncode(_settings));
+      // As the store wrote them: a file of an earlier build has its word
+      // lists moved into the vocabulary.
+      _settings = jsonDecode(await settingsLoad(path: _settingsPath)) as Map<String, dynamic>;
     } catch (_) {
-      _profiles.list.removeWhere((q) => identical(q, p));
+      _profiles.list.removeWhere((q) => q['id'] == id);
       return _snack(_t['importNotProfile']);
     }
     if (_listening) _stop();
-    _profiles.activate(p['id'] as String);
+    _profiles.activate(id);
     await _saveSettings();
     await _loadKey();
     _voiceModel = null;
@@ -1864,13 +1848,18 @@ class _HomeScreenState extends State<HomeScreen> {
     await _loadVoice();
     _applyVoice();
     if (mounted) setState(() => _tab = 0);
-    _snack(_t.fmt('profileImported', {'n': p['title']}));
+    _snack(_t.fmt('profileImported', {'n': _profiles.active['title']}));
   }
 
   /// The active profile: chips (phone), header, the six sections, status.
   Widget _profilePage({required bool showChips}) {
     final p = _profiles.active;
-    return ListView(
+    // A tap on the page beside the controls takes back the stretch
+    // selected in "teach from the last text".
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: _teachFrom == null ? null : () => setState(() => _teachFrom = _teachTo = null),
+      child: ListView(
       padding: const EdgeInsets.all(16),
       children: [
         if (showChips) ...[
@@ -1909,6 +1898,8 @@ class _HomeScreenState extends State<HomeScreen> {
         const SizedBox(height: 16),
         _impairedSection(),
         const SizedBox(height: 16),
+        _vocabularySection(),
+        const SizedBox(height: 16),
         _ventilatorSection(),
         const SizedBox(height: 16),
         _soundSection(),
@@ -1935,6 +1926,7 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: 8),
         ],
       ],
+      ),
     );
   }
 
@@ -2173,7 +2165,13 @@ class _HomeScreenState extends State<HomeScreen> {
       3 => _correctionSection(),
       4 => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [_impairedSection(), const SizedBox(height: 16), _ventilatorSection()],
+          children: [
+            _impairedSection(),
+            const SizedBox(height: 16),
+            _vocabularySection(),
+            const SizedBox(height: 16),
+            _ventilatorSection(),
+          ],
         ),
       5 => _soundSection(),
       _ => _commandsSection(),
@@ -2357,7 +2355,8 @@ class _HomeScreenState extends State<HomeScreen> {
   static String _normWord(String s) => s.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
 
   /// Store what the recogniser heard for [word] (nothing when it heard
-  /// the word itself).
+  /// the word itself), with the speech service that heard it: a form is
+  /// used only with its own service.
   void _learn(String word, String heard) {
     final words = _training()['words'] as List;
     var entry = words.cast<Map<String, dynamic>>().where((e) => _normWord(e['word'] as String) == _normWord(word)).firstOrNull;
@@ -2368,11 +2367,14 @@ class _HomeScreenState extends State<HomeScreen> {
     final h = heard.trim().replaceAll(RegExp(r'[.,!?;:]+$'), '');
     if (h.isEmpty || _normWord(h) == _normWord(word)) return;
     final forms = (entry['heard'] ??= <dynamic>[]) as List;
-    final same = forms.cast<Map<String, dynamic>>().where((f) => _normWord(f['text'] as String) == _normWord(h)).firstOrNull;
+    final same = forms
+        .cast<Map<String, dynamic>>()
+        .where((f) => (f['provider'] ?? '') == _provider && _normWord(f['text'] as String) == _normWord(h))
+        .firstOrNull;
     if (same != null) {
       same['count'] = ((same['count'] as num?) ?? 0) + 1;
     } else {
-      forms.add(<String, dynamic>{'text': h, 'count': 1});
+      forms.add(<String, dynamic>{'text': h, 'count': 1, 'provider': _provider});
     }
   }
 
@@ -2497,7 +2499,10 @@ class _HomeScreenState extends State<HomeScreen> {
               label: Text(words[i]),
               selected: from != null && to != null && i >= from && i <= to,
               onSelected: (_) => setState(() {
-                if (from == null || to == null || i < from || (from != to)) {
+                // The one selected word tapped again: nothing selected.
+                if (from == i && to == i) {
+                  _teachFrom = _teachTo = null;
+                } else if (from == null || to == null || i < from || (from != to)) {
                   _teachFrom = _teachTo = i;
                 } else {
                   _teachTo = i;
@@ -2521,6 +2526,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   },
             child: Text(_t['teach']),
           ),
+          const SizedBox(width: 8),
+          TextButton(
+            onPressed: () => setState(() => _teachFrom = _teachTo = null),
+            child: Text(_t['cancel']),
+          ),
         ]),
       if (selected.isNotEmpty && learned.isNotEmpty)
         Wrap(
@@ -2536,56 +2546,106 @@ class _HomeScreenState extends State<HomeScreen> {
     ];
   }
 
-  Widget _trainingSection() {
+  /// A personal profile with impaired speech: only there are heard
+  /// forms swapped, so only there is a word said five times.
+  bool get _canTrain =>
+      !_profiles.activeIsDefault && (_settings['sound'] as Map<String, dynamic>)['impaired_voice'] != false;
+
+  /// The words of the field, one or several separated by commas, into
+  /// the vocabulary (a word already there stays as it is).
+  void _addWords(String entered) {
+    final added = entered.split(',').map((w) => w.trim()).where((w) => w.isNotEmpty).toList();
+    if (added.isEmpty) return;
+    for (final w in added) {
+      _learn(w, '');
+    }
+    _trainCtl.clear();
+    _saveSettings();
+    _snack(_t.fmt('vocabAdded', {'w': added.join(', ')}));
+  }
+
+  /// The vocabulary: one list of the profile's own words with two uses,
+  /// each on its switch. Sent to the speech service as words to expect
+  /// (`text.word_proposals`); and, for a word that was also said five
+  /// times, what the service hears for it written as the word
+  /// (`text.training.enabled`), which needs a trained word to switch on.
+  Widget _vocabularySection() {
     final t = _training();
     final words = (t['words'] as List).cast<Map<String, dynamic>>();
+    final text = _settings['text'] as Map<String, dynamic>;
     final hasKey = _keyTail != null;
+    final canTrain = _canTrain;
+    final trained = words.any((e) => ((e['heard'] as List?) ?? const []).isNotEmpty);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(_t['trainingTitle'], style: Theme.of(context).textTheme.titleMedium),
-            Text(_t['trainingBody']),
+            Text(_t['vocabTitle'], style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Text(_t[canTrain ? 'vocabBodyTrain' : 'vocabBody'], style: Theme.of(context).textTheme.bodySmall),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: Text(_t['useLearned']),
-              value: t['enabled'] as bool? ?? true,
+              title: Text(_t['proposalsSwitch']),
+              subtitle: Text(_t['proposalsSwitchBody']),
+              value: text['word_proposals'] != false,
               onChanged: (b) {
-                t['enabled'] = b;
+                text['word_proposals'] = b;
                 _saveSettings();
-                setState(() {});
               },
             ),
+            if (canTrain)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(_t['replaceSwitch']),
+                subtitle: Text(_t[trained ? 'replaceSwitchBody' : 'replaceNeedsTraining']),
+                value: trained && t['enabled'] != false,
+                onChanged: trained
+                    ? (b) {
+                        t['enabled'] = b;
+                        _saveSettings();
+                      }
+                    : null,
+              ),
             Row(children: [
               Expanded(
                 child: TextField(
                   controller: _trainCtl,
                   decoration: InputDecoration(
-                    labelText: _t['wordToTrain'],
+                    labelText: _t['vocabWord'],
                     hintText: _t['wordHint'],
                     suffixIcon: _clearX(_trainCtl, onChanged: (_) => setState(() {})),
                   ),
                   onChanged: (_) => setState(() {}),
-                  onSubmitted: (_) => hasKey ? _trainWord(_trainCtl.text.trim()) : null,
+                  onSubmitted: _addWords,
                 ),
               ),
               const SizedBox(width: 8),
-              FilledButton.icon(
-                onPressed: hasKey && _state != 'Listening' ? () => _trainWord(_trainCtl.text.trim()) : null,
-                icon: const Icon(Icons.mic),
-                label: Text(_t['sayIt5']),
+              FilledButton.tonalIcon(
+                onPressed: _trainCtl.text.trim().isEmpty ? null : () => _addWords(_trainCtl.text),
+                icon: const Icon(Icons.add),
+                label: Text(_t['addWord']),
               ),
+              if (canTrain) ...[
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  onPressed: hasKey && _state != 'Listening' && _trainCtl.text.trim().isNotEmpty
+                      ? () => _trainWord(_trainCtl.text.trim())
+                      : null,
+                  icon: const Icon(Icons.mic),
+                  label: Text(_t['sayIt5']),
+                ),
+              ],
             ]),
-            if (!hasKey) Padding(padding: const EdgeInsets.only(top: 4), child: Text(_t['enterKeyFirst'])),
-            ..._teachFromText(words),
+            if (canTrain && !hasKey) Padding(padding: const EdgeInsets.only(top: 4), child: Text(_t['enterKeyFirst'])),
+            if (canTrain) ..._teachFromText(words),
             const SizedBox(height: 8),
-            // The trained words have a page of their own (per profile).
+            // The words have a page of their own (per profile).
             OutlinedButton.icon(
               onPressed: _openTrainedWords,
               icon: const Icon(Icons.list_alt),
-              label: Text(_t.fmt('trainedWords', {'n': words.length})),
+              label: Text(_t.fmt('vocabWords', {'n': words.length})),
             ),
           ],
         ),
@@ -2593,10 +2653,16 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// The page of the active profile's trained words: each word with what
-  /// the recogniser heard for it, a small play button to say it again and
-  /// a button to delete it.
+  /// The page of the active profile's vocabulary: each word with what a
+  /// speech service heard for it (when it was said five times), a small
+  /// play button to say it (where words are trained) and a button to
+  /// delete it. The chips at the top choose whose heard
+  /// forms are shown: every service hears in its own way, and only the
+  /// forms of the service in use (and those stored before the service
+  /// was kept) are applied.
   void _openTrainedWords() {
+    // '' stands for the forms without a service.
+    var shown = _provider;
     Navigator.push(
       context,
       MaterialPageRoute<void>(
@@ -2605,6 +2671,19 @@ class _HomeScreenState extends State<HomeScreen> {
             final t = _training();
             final words = (t['words'] as List).cast<Map<String, dynamic>>();
             final hasKey = _keyTail != null;
+            final canTrain = _canTrain;
+            List<Map<String, dynamic>> formsOf(Map<String, dynamic> e) =>
+                ((e['heard'] as List?) ?? const []).cast<Map<String, dynamic>>();
+            final withForms = {
+              for (final e in words)
+                for (final f in formsOf(e)) (f['provider'] ?? '') as String,
+            };
+            final services = [
+              _provider,
+              ...withForms.where((p) => p.isNotEmpty && p != _provider).toList()..sort(),
+              if (withForms.contains('')) '',
+            ];
+            if (!services.contains(shown)) shown = _provider;
             void changed() {
               _saveSettings();
               setPage(() {});
@@ -2613,17 +2692,46 @@ class _HomeScreenState extends State<HomeScreen> {
 
             return Scaffold(
               appBar: AppBar(
-                title: Text('${_t.fmt('trainedWords', {'n': words.length})} – ${_profiles.active['title'] ?? ''}'),
+                title: Text('${_t.fmt('vocabWords', {'n': words.length})} – ${_profiles.active['title'] ?? ''}'),
               ),
               body: words.isEmpty
-                  ? Center(child: Text(_t['noTrainedWords']))
+                  ? Center(child: Text(_t['noVocab']))
                   : ListView.separated(
                       padding: const EdgeInsets.all(16),
-                      itemCount: words.length,
+                      itemCount: words.length + 1,
                       separatorBuilder: (_, _) => const Divider(height: 1),
-                      itemBuilder: (_, i) {
-                        final e = words[i];
-                        final heard = ((e['heard'] as List?) ?? const []).cast<Map<String, dynamic>>();
+                      itemBuilder: (_, n) {
+                        if (n == 0) {
+                          // Nothing was said yet: no services to choose from.
+                          if (withForms.isEmpty) return const SizedBox.shrink();
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  children: [
+                                    for (final s in services)
+                                      ChoiceChip(
+                                        label: Text(s.isEmpty
+                                            ? _t['formsEarlier']
+                                            : (s == _provider ? _t.fmt('serviceInUse', {'p': _providerName(s)}) : _providerName(s))),
+                                        selected: s == shown,
+                                        onSelected: (_) => setPage(() => shown = s),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Text(_t['formsPerService'], style: Theme.of(page).textTheme.bodySmall),
+                              ],
+                            ),
+                          );
+                        }
+                        final e = words[n - 1];
+                        final all = formsOf(e);
+                        final heard = all.where((f) => (f['provider'] ?? '') == shown).toList();
                         return Padding(
                           padding: const EdgeInsets.symmetric(vertical: 6),
                           child: Row(
@@ -2635,7 +2743,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                     Text(e['word'] as String, style: Theme.of(page).textTheme.titleMedium),
                                     Text(
                                       heard.isEmpty
-                                          ? _t['recognisedAsIs']
+                                          ? (all.isEmpty
+                                              ? _t['noHeardForms']
+                                              : (shown.isEmpty ? '–' : _t.fmt('noFormFrom', {'p': _providerName(shown)})))
                                           : _t.fmt('heardAs', {
                                               's': heard.map((f) => '${f['text']} ×${f['count'] ?? 1}').join(', '),
                                             }),
@@ -2643,6 +2753,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   ],
                                 ),
                               ),
+                              if (canTrain)
                               IconButton(
                                 icon: const Icon(Icons.play_arrow),
                                 tooltip: _t['sayAgain'],
@@ -3117,9 +3228,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Transcription language and the words the recogniser should expect.
   Widget _languageSection() {
-    final opts = _providerOpts;
-    final vocab = ((opts['keywords'] as List?) ?? const []).join(', ');
-    if (_vocabCtl.text != vocab && !_vocabFocused) _vocabCtl.text = vocab;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -3134,22 +3242,6 @@ class _HomeScreenState extends State<HomeScreen> {
               onChanged: (l) {
                 _settings['providers']['language'] = l;
                 _saveSettings();
-              },
-            ),
-            TextField(
-              controller: _vocabCtl,
-              focusNode: _vocabFocus,
-              decoration: InputDecoration(
-                labelText: _t['vocabLabel'],
-                helperText: _t['vocabHelper'],
-                suffixIcon: _clearX(_vocabCtl, onChanged: (v) => _vocabChanged(opts, v)),
-              ),
-              onChanged: (v) => _vocabChanged(opts, v),
-              onSubmitted: (_) => _saveVocab(),
-              onEditingComplete: _saveVocab,
-              onTapOutside: (_) {
-                _vocabFocus.unfocus();
-                _saveVocab();
               },
             ),
             // German writing only; other languages have no such form.
@@ -3263,6 +3355,9 @@ class _HomeScreenState extends State<HomeScreen> {
               onChanged: (v) => vad['chunk_interval_ms'] = (v * 1000).round(),
             ),
             Text(_t['chunkNote'], style: Theme.of(context).textTheme.bodySmall),
+            // Made for impaired speech and used only with it (the engine
+            // leaves them out for clear speech): not shown there.
+            if (impaired)
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
               title: Text(_t['tricksTitle']),
@@ -3459,17 +3554,8 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// Start and stop by voice, and the trained words (personal profiles
-  /// only: the Default profile does not swap heard forms).
-  Widget _commandsSection() {
-    return Column(children: [
-      _voiceSection(),
-      if (!_profiles.activeIsDefault) ...[
-        const SizedBox(height: 16),
-        _trainingSection(),
-      ],
-    ]);
-  }
+  /// Start and stop by voice.
+  Widget _commandsSection() => _voiceSection();
 
   /// Milliseconds as m:ss.
   static String _clock(int ms) {
@@ -3521,14 +3607,17 @@ class _HomeScreenState extends State<HomeScreen> {
     final mic = (_settings['microphone'] as Map<String, dynamic>)['device_label'] as String? ?? _t['defaultMic'];
     final chunk = ((vad['chunk_interval_ms'] as num) / 1000).toStringAsFixed(0);
     final pause = ((vad['silence_duration_ms'] as num) / 1000).toStringAsFixed(1);
-    final vocab = ((opts['keywords'] as List?) ?? const []).length;
+    final vocab = (_training()['words'] as List).length;
+    // As the engine reads them: agreed words and the re-check only with
+    // impaired speech.
+    final impaired = sound['impaired_voice'] != false;
     return [
       _t[_profiles.activeIsDefault ? 'summaryDefault' : (sound['impaired_voice'] != false ? 'summaryImpaired' : 'summaryNormal')],
       // No saved options yet means the engine's default: batch.
       '$_provider · ${_t[(opts['transfer'] ?? 'Batch') == 'Batch' ? 'batch' : 'stream']} · ${kLanguages[_settings['providers']['language']] ?? _settings['providers']['language']} · ${_t['vocabulary']}: $vocab',
-      vad['agreement'] == true
+      impaired && vad['agreement'] == true
           ? _t.fmt('summaryAgreed', {'s': ((vad['agreement_step_ms'] as num? ?? 1000) / 1000).toStringAsFixed(1), 'p': pause})
-          : _t.fmt('summaryChunks', {'c': chunk, 'p': pause, 'r': _t[vad['refine'] == true ? 'on' : 'off']}),
+          : _t.fmt('summaryChunks', {'c': chunk, 'p': pause, 'r': _t[impaired && vad['refine'] == true ? 'on' : 'off']}),
       [
         ?soundSummary(_t, sound),
         _t.fmt('summarySound', {'g': _t[sound['agc'] == false ? 'fixed' : 'auto'], 'm': mic}),
@@ -3537,15 +3626,6 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   /// Which preset the two VAD values match, '' when neither.
-  /// The vocabulary field saves when it loses focus too: a user who
-  /// clicks away instead of pressing Enter must not dictate without it.
-  void _saveVocab() {
-    if (!_vocabDirty) return;
-    _vocabDirty = false;
-    _saveSettings();
-    _snack(_t.vocabularySaved);
-  }
-
   void _saveReplayPath() {
     final path = _replayCtl.text.trim();
     if (path.isEmpty) {

@@ -85,7 +85,7 @@ pub struct AppSettings {
 }
 
 /// What happens to the text after recognition.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TextSettings {
     /// Grammar and spelling checked live by LanguageTool and corrected in
     /// place. Text leaves the device; asked for consent like a provider.
@@ -114,6 +114,26 @@ pub struct TextSettings {
     /// Training mode: words entered once and said a few times.
     #[serde(default)]
     pub training: TrainingSettings,
+    /// Word proposals: the personal vocabulary and the matching trained
+    /// words go to the speech service as words to expect (where the
+    /// service takes any). Off: no word list is sent; the lists are kept.
+    #[serde(default = "default_true")]
+    pub word_proposals: bool,
+}
+
+impl Default for TextSettings {
+    fn default() -> Self {
+        Self {
+            live_correction: false,
+            correction_rewrites: false,
+            corrector: String::new(),
+            ai_model: String::new(),
+            correction_range: String::new(),
+            gender_colon_auto: false,
+            training: TrainingSettings::default(),
+            word_proposals: true,
+        }
+    }
 }
 
 fn default_corrector() -> String {
@@ -124,8 +144,11 @@ fn default_correction_range() -> String {
     "cursor_to_end".into()
 }
 
-/// Learned words and whether they are used. Stored with the settings, on
-/// the device; the words go to a provider only as hints with a request.
+/// The vocabulary of a profile: one list of words. Every word is a word
+/// the speech service is told to expect (`TextSettings::word_proposals`);
+/// a word that was also said a few times has heard forms, which are
+/// swapped for it on the device (`enabled`). Stored with the settings,
+/// on the device; only the words themselves go to a provider.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TrainingSettings {
     #[serde(default = "default_true")]
@@ -161,11 +184,34 @@ pub struct HeardForm {
     pub text: String,
     #[serde(default)]
     pub count: u32,
+    /// The speech service that returned this form (its provider id).
+    /// Every service mishears in its own way, so a form is used only
+    /// with the service it came from. Empty: stored before the service
+    /// was kept; such a form is used with every service.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub provider: String,
 }
 
 impl TrainingSettings {
-    /// The entries as the session uses them (empty when switched off).
-    pub fn learned_words(&self) -> Vec<ikk_text::LearnedWord> {
+    /// Every word of the list, as proposals for the speech service
+    /// (whether or not the swapping is switched on).
+    pub fn vocabulary(&self) -> Vec<String> {
+        self.words
+            .iter()
+            .map(|e| e.word.trim().to_string())
+            .filter(|w| !w.is_empty())
+            .collect()
+    }
+
+    /// A word without heard forms, unless the list has it already.
+    pub fn add_word(&mut self, word: &str) {
+        self.learn(word, "", "");
+    }
+
+    /// The entries as a session with the service `provider` uses them
+    /// (empty when switched off): every word, each with the forms that
+    /// service returned and the forms of unknown origin.
+    pub fn learned_words(&self, provider: &str) -> Vec<ikk_text::LearnedWord> {
         if !self.enabled {
             return Vec::new();
         }
@@ -177,6 +223,7 @@ impl TrainingSettings {
                 heard: e
                     .heard
                     .iter()
+                    .filter(|h| h.provider.is_empty() || h.provider == provider)
                     .map(|h| h.text.trim().to_string())
                     .filter(|h| !h.is_empty())
                     .collect(),
@@ -185,9 +232,10 @@ impl TrainingSettings {
             .collect()
     }
 
-    /// Record what the recogniser returned for `word`. A result equal to
-    /// the word (ignoring case and punctuation) is a hit and not a form.
-    pub fn learn(&mut self, word: &str, heard: &str) {
+    /// Record what the service `provider` returned for `word`. A result
+    /// equal to the word (ignoring case and punctuation) is a hit and not
+    /// a form.
+    pub fn learn(&mut self, word: &str, heard: &str, provider: &str) {
         let word = word.trim();
         let heard = heard.trim();
         if word.is_empty() {
@@ -214,13 +262,24 @@ impl TrainingSettings {
         match entry
             .heard
             .iter_mut()
-            .find(|h| ikk_text::learned::norm(&h.text) == heard_norm)
+            .find(|h| h.provider == provider && ikk_text::learned::norm(&h.text) == heard_norm)
         {
             Some(h) => h.count += 1,
             None => entry.heard.push(HeardForm {
                 text: heard.trim_end_matches(['.', ',', '!', '?', ';', ':']).to_string(),
                 count: 1,
+                provider: provider.to_string(),
             }),
+        }
+    }
+}
+
+/// The word lists kept with the speech services move into the profile's
+/// one vocabulary; a word already there is not added again.
+fn fold_keywords(providers: &mut ProviderSettings, text: &mut TextSettings) {
+    for options in providers.options.values_mut() {
+        for word in std::mem::take(&mut options.keywords) {
+            text.training.add_word(&word);
         }
     }
 }
@@ -537,6 +596,13 @@ impl Settings {
         if self.schema_version < SCHEMA_VERSION {
             self.schema_version = SCHEMA_VERSION;
         }
+        // The vocabulary is one list per profile. Earlier it was kept
+        // with each speech service (`keywords`): those words join the
+        // list, here and in every stored profile.
+        fold_keywords(&mut self.providers, &mut self.text);
+        for p in &mut self.profiles.list {
+            fold_keywords(&mut p.providers, &mut p.text);
+        }
     }
     /// Options for the active provider (defaults if none stored).
     pub fn active_options(&self) -> ProviderOptions {
@@ -551,6 +617,61 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vocabulary_kept_with_the_services_joins_the_one_list() {
+        let mut s = Settings::default();
+        s.text.training.learn("Zürich", "Sirich", "deepgram");
+        let with = |words: &[&str]| ProviderOptions {
+            keywords: words.iter().map(|w| w.to_string()).collect(),
+            ..Default::default()
+        };
+        s.providers.options.insert("openai".into(), with(&["Korner", "zürich"]));
+        s.providers
+            .options
+            .insert("deepgram".into(), with(&["Korner", "Bettina"]));
+        let mut round = Settings::from_json(&s.to_json().unwrap()).unwrap();
+        assert_eq!(round.text.training.vocabulary(), ["Zürich", "Korner", "Bettina"]);
+        assert!(round.providers.options.values().all(|o| o.keywords.is_empty()));
+        // The trained word kept its form; the others have none.
+        assert_eq!(round.text.training.words[0].heard.len(), 1);
+        assert!(round.text.training.words[1].heard.is_empty());
+        // Again: nothing changes.
+        round.migrate();
+        assert_eq!(round.text.training.vocabulary().len(), 3);
+        // The words are proposals also while the swapping is off.
+        round.text.training.enabled = false;
+        assert_eq!(round.text.training.vocabulary().len(), 3);
+        assert!(round.text.training.learned_words("deepgram").is_empty());
+    }
+
+    #[test]
+    fn heard_forms_belong_to_their_service() {
+        let mut t = TrainingSettings::default();
+        t.learn("Zürich", "Sirich", "deepgram");
+        t.learn("Zürich", "Sirich.", "deepgram");
+        t.learn("Zürich", "Zürcher", "openai");
+        // The same wrong form from another service is a form of its own.
+        t.learn("Zürich", "Sirich", "openai");
+        // A hit is no form.
+        t.learn("Zürich", "zürich", "openai");
+        // From a file written before the service was kept.
+        t.words[0].heard.push(HeardForm {
+            text: "Zirich".into(),
+            count: 2,
+            provider: String::new(),
+        });
+        assert_eq!(t.words.len(), 1);
+        assert_eq!(t.words[0].heard[0].count, 2);
+        assert_eq!(t.learned_words("deepgram")[0].heard, ["Sirich", "Zirich"]);
+        assert_eq!(t.learned_words("openai")[0].heard, ["Zürcher", "Sirich", "Zirich"]);
+        // A service nothing was said to: the word (a hint) and the old forms.
+        assert_eq!(t.learned_words("azure")[0].heard, ["Zirich"]);
+        // An old file reads as before and is written back without the field.
+        let old: HeardForm = serde_json::from_str(r#"{"text":"x","count":1}"#).unwrap();
+        assert!(old.provider.is_empty());
+        assert_eq!(serde_json::to_string(&old).unwrap(), r#"{"text":"x","count":1}"#);
+    }
 
     #[test]
     fn other_sound_values_are_kept() {
