@@ -8,6 +8,11 @@ build 86; the builds before it are listed here by their dates.
 
 ## 2026-12-04
 
+- **(102)** Two parts of the profile page added in builds 99 and 100 no
+  longer change the accessibility tree while the app runs (the tap
+  beside the controls that takes back a teach selection, and the
+  changing lines of the notes), after the console showed "Failed to
+  update ui::AXTree" again.
 - **(101)** Fixed: every take of "Add and train" (saying a word five
   times) left its microphone stream running until the app was closed.
   The microphone stayed open, the app kept working on sound nobody

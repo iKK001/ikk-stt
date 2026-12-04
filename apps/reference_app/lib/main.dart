@@ -1887,8 +1887,14 @@ class _HomeScreenState extends State<HomeScreen> {
     final p = _profiles.active;
     // A tap on the page beside the controls takes back the stretch
     // selected in "teach from the last text".
+    // Kept out of the accessibility tree: with a tap to offer, the
+    // detector becomes a node above the whole page, and a node that comes
+    // and goes there makes Flutter's Windows accessibility bridge fail
+    // ("Failed to update ui::AXTree"). The Cancel button is the
+    // accessible way to take the selection back.
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
+      excludeFromSemantics: true,
       onTap: _teachFrom == null ? null : () => setState(() => _teachFrom = _teachTo = null),
       child: ListView(
       padding: const EdgeInsets.all(16),
@@ -2017,7 +2023,12 @@ class _HomeScreenState extends State<HomeScreen> {
       expandedCrossAxisAlignment: CrossAxisAlignment.start,
       leading: const Icon(Icons.info_outline),
       title: Text(_t.fmt('notesTitle', {'n': _notes.length})),
-      subtitle: Text(_notes.first.text, maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
+      // The newest note and the lines below change while dictating: not
+      // in the accessibility tree (see the status line above); the title
+      // with the count and the buttons are.
+      subtitle: ExcludeSemantics(
+        child: Text(_notes.first.text, maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
+      ),
       children: [
         Text(_t['notesBody'], style: small),
         const SizedBox(height: 4),
@@ -2036,14 +2047,21 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ]),
         const SizedBox(height: 4),
-        for (final n in _notes)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            child: SelectableText(
-              '${n.clock}  ${n.text}${n.times > 1 ? '  (×${n.times})' : ''}',
-              style: small,
-            ),
+        ExcludeSemantics(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final n in _notes)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Text(
+                    '${n.clock}  ${n.text}${n.times > 1 ? '  (×${n.times})' : ''}',
+                    style: small,
+                  ),
+                ),
+            ],
           ),
+        ),
       ],
     );
   }
