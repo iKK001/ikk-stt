@@ -8,6 +8,9 @@ build 86; the builds before it are listed here by their dates.
 
 ## 2026-12-04
 
+- **(97)** Zitat / Zitat Ende (and the other quotation commands): where
+  the speech service has already set a quotation mark at that place, the
+  command adds none, so no mark stands twice.
 - **(96)** Profiles as files. "Export profile" in a profile's header saves
   the profile (Default or personal) as a JSON file: name, icon, colour
   and every setting of the profile, trained words included. No API key is

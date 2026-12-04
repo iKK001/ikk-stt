@@ -1366,6 +1366,16 @@ impl Engine {
                         capitalize_next = inline.capitalize_next;
                     }
                 }
+                // The opening mark was typed by the command, and the
+                // recogniser opens the piece with one of its own: one mark.
+                if self
+                    .session_text
+                    .trim_end_matches('\u{202F}')
+                    .ends_with(ikk_commands::is_quote_mark)
+                    && self.after_opening_quote()
+                {
+                    text = text.trim_start_matches(ikk_commands::is_quote_mark).to_string();
+                }
                 if !text.is_empty() {
                     let Some(shaped) = self.shape_final(&text) else {
                         return;

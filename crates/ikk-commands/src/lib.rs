@@ -159,8 +159,23 @@ pub fn apply_inline(text: &str, locale: &str, quotes: (&str, &str)) -> Option<In
                             capitalize = true;
                         }
                     }
-                    Intent::QuoteOpen => push_sign(&mut out, quotes.0),
-                    Intent::QuoteClose => push_sign(&mut out, quotes.1),
+                    // The recogniser may have set the mark itself and
+                    // written the spoken word down as well ("gut", Zitat
+                    // Ende): its mark stands, the command adds none.
+                    Intent::QuoteOpen => {
+                        let next = words.get(i).and_then(|w| w.chars().next());
+                        if !next.is_some_and(is_quote_mark) && !out.ends_with(is_quote_mark) {
+                            push_sign(&mut out, quotes.0);
+                        }
+                    }
+                    Intent::QuoteClose => {
+                        let next_is_mark = words
+                            .get(i)
+                            .is_some_and(|w| w.starts_with(is_quote_mark) && !w.chars().any(char::is_alphanumeric));
+                        if !next_is_mark && !closed_already(&out, quotes.0) {
+                            push_sign(&mut out, quotes.1);
+                        }
+                    }
                     Intent::NewLine => {
                         out.push('\n');
                         capitalize = true;
@@ -191,6 +206,19 @@ pub fn apply_inline(text: &str, locale: &str, quotes: (&str, &str)) -> Option<In
         text: out,
         capitalize_next: capitalize,
     })
+}
+
+/// A double quotation mark of any language, opening or closing.
+pub fn is_quote_mark(c: char) -> bool {
+    matches!(c, '"' | '„' | '“' | '”' | '«' | '»' | '‹' | '›')
+}
+
+/// `text` ends with a quotation mark (a sign or a space after it does
+/// not count) that is not `opening`, the language's own opening mark: a
+/// quotation that is closed already.
+pub fn closed_already(text: &str, opening: &str) -> bool {
+    let body = text.trim_end_matches(|c: char| c.is_whitespace() || ".,;:!?…".contains(c));
+    body.chars().next_back().is_some_and(is_quote_mark) && !body.ends_with(opening.trim())
 }
 
 /// Signs that attach to the word before them.
@@ -671,6 +699,18 @@ mod tests {
         assert!(r.capitalize_next);
         let r = apply_inline("er sagte Zitat kommt gut Zitat Ende und ging", "de-CH", q).unwrap();
         assert_eq!(r.text, "er sagte „kommt gut“ und ging");
+        // The recogniser set the marks itself and wrote the words down
+        // too: its marks stand, none is added.
+        let r = apply_inline("er sagte Zitat \"kommt gut\" Zitat Ende und ging", "de-CH", q).unwrap();
+        assert_eq!(r.text, "er sagte \"kommt gut\" und ging");
+        let r = apply_inline("er sagte: Zitat „kommt gut“, Zitat Ende.", "de-CH", q).unwrap();
+        assert_eq!(r.text, "er sagte: „kommt gut“,");
+        // Its mark on the spoken word itself goes with the word.
+        let r = apply_inline("er sagte \"Zitat kommt gut Zitat Ende\" und ging", "de-CH", q).unwrap();
+        assert_eq!(r.text, "er sagte „kommt gut“ und ging");
+        // Only one side set by the recogniser: the other is still added.
+        let r = apply_inline("er sagte Zitat \"kommt gut Zitat Ende", "de-CH", q).unwrap();
+        assert_eq!(r.text, "er sagte \"kommt gut“");
         let r = apply_inline("erste Zeile Neue Zeile zweite Komma dritte Groß", "de-CH", q).unwrap();
         assert_eq!(r.text, "erste Zeile\nZweite, dritte");
         assert!(r.capitalize_next);

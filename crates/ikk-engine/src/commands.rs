@@ -569,6 +569,10 @@ impl Engine {
                 let _ = self.emit_text(&p).await;
                 self.dictation.pieces.push(p);
             }
+            // A mark the recogniser set itself stands: the command adds
+            // no second one next to it.
+            QuoteOpen if self.session_text.ends_with(ikk_commands::is_quote_mark) => {}
+            QuoteClose if ikk_commands::closed_already(&self.session_text, quotation_marks(&self.language).0) => {}
             QuoteOpen => {
                 let (open, _) = quotation_marks(&self.language);
                 let text = if self.session_text.is_empty() || self.session_text.ends_with(char::is_whitespace) {
