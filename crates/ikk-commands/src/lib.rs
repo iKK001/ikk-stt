@@ -128,6 +128,13 @@ pub struct Inline {
 }
 
 pub fn apply_inline(text: &str, locale: &str, quotes: (&str, &str)) -> Option<Inline> {
+    apply_inline_with(text, locale, quotes, true)
+}
+
+/// [`apply_inline`] with the quotation commands on a switch: with
+/// `quote_commands` off, "Zitat" and "Zitat Ende" (and the other words
+/// for the marks) are words like any other.
+pub fn apply_inline_with(text: &str, locale: &str, quotes: (&str, &str), quote_commands: bool) -> Option<Inline> {
     let words: Vec<&str> = text.split_whitespace().collect();
     if words.len() < 2 {
         return None;
@@ -143,7 +150,10 @@ pub fn apply_inline(text: &str, locale: &str, quotes: (&str, &str)) -> Option<In
                 continue;
             }
             let phrase = words[i..i + k].join(" ");
-            if let Some(intent) = match_command(&phrase, locale).filter(inline_ok) {
+            let found = match_command(&phrase, locale)
+                .filter(inline_ok)
+                .filter(|i| quote_commands || !is_quote_command(i));
+            if let Some(intent) = found {
                 matched = Some((k, intent));
                 break;
             }
@@ -206,6 +216,11 @@ pub fn apply_inline(text: &str, locale: &str, quotes: (&str, &str)) -> Option<In
         text: out,
         capitalize_next: capitalize,
     })
+}
+
+/// The two commands that set quotation marks.
+pub fn is_quote_command(intent: &Intent) -> bool {
+    matches!(intent, Intent::QuoteOpen | Intent::QuoteClose)
 }
 
 /// A double quotation mark of any language, opening or closing.
@@ -711,6 +726,10 @@ mod tests {
         // Only one side set by the recogniser: the other is still added.
         let r = apply_inline("er sagte Zitat \"kommt gut Zitat Ende", "de-CH", q).unwrap();
         assert_eq!(r.text, "er sagte \"kommt gut“");
+        // Switched off: the words stay words, the other signs still work.
+        assert!(apply_inline_with("er sagte Zitat kommt gut Zitat Ende", "de-CH", q, false).is_none());
+        let r = apply_inline_with("er sagte Zitat gut Zitat Ende Punkt", "de-CH", q, false).unwrap();
+        assert_eq!(r.text, "er sagte Zitat gut Zitat Ende.");
         let r = apply_inline("erste Zeile Neue Zeile zweite Komma dritte Groß", "de-CH", q).unwrap();
         assert_eq!(r.text, "erste Zeile\nZweite, dritte");
         assert!(r.capitalize_next);

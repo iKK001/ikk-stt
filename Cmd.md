@@ -99,7 +99,7 @@ the end ("Gehe zum Dokumentende") or a new session starts.
 | Nächstes Wort · Vorheriges Wort | one word right / left | desktop |
 | Leerzeichen · Sternchen · Gleichheitszeichen · Auslassungspunkte · Eurozeichen · Dollarzeichen · Gradzeichen · Et-Zeichen · Raute · Smiley · Zwinkerndes Gesicht · eckige / geschweifte Klammer auf / zu · kleiner als · grösser als · senkrechter Strich · Tilde · Rückwärtsschrägstrich | ␠ * = … € $ ° & # :-) ;-) [ ] { } < > \| ~ \\ | all, *text* |
 | Anführungszeichen auf / zu · Gänsefüsschen auf / zu | same as Zitat / Zitat Ende | all, *text* |
-| Zitat · Zitat Ende | the opening and the closing quotation mark of the dictation language: „ “ German, « » Swiss German, Italian, Spanish, Portuguese, « » with narrow spaces French, „ ” Croatian and Serbian, “ ” otherwise; the word after "Zitat" joins without a space; where the speech service has already set a quotation mark at that place, the command adds none | all, *text* |
+| Zitat · Zitat Ende | the opening and the closing quotation mark of the dictation language: „ “ German, « » Swiss German, Italian, Spanish, Portuguese, « » with narrow spaces French, „ ” Croatian and Serbian, “ ” otherwise; the word after "Zitat" joins without a space; where the speech service has already set a quotation mark at that place, the command adds none; a switch with the language turns the quotation commands off, and the words are then written as words | all, *text* |
 | At / Klammeraffe · Pluszeichen · Und-Zeichen · Paragraphenzeichen · Nummernzeichen · Prozentzeichen · Schrägstrich · Zwinkerndes Gesicht | @ + & § # % / ;-) | all, *text* |
 
 ## From the guide, not implemented

@@ -121,7 +121,37 @@ class _HomeScreenState extends State<HomeScreen> {
   int _teachFinals = -1;
   String? _fallbackReason;
   String _fallbackText = '';
-  String? _error;
+  /// What did not go as asked in this run of the app, newest first: the
+  /// engine's and the speech service's own messages. Kept in memory only
+  /// (no log, no dictated text); shown as a list that opens, and copied
+  /// together with the settings for the makers.
+  final List<_Note> _notes = [];
+  static const _notesMax = 50;
+
+  /// Every message that used to be shown in red goes to the notes.
+  // ignore: avoid_setters_without_getters
+  set _error(String? message) {
+    if (message == null || message.isEmpty) return;
+    if (_notes.isNotEmpty && _notes.first.text == message) {
+      _notes.first
+        ..times += 1
+        ..at = DateTime.now();
+      return;
+    }
+    _notes.insert(0, _Note(DateTime.now(), message));
+    if (_notes.length > _notesMax) _notes.removeLast();
+  }
+
+  /// The notes and, below them, the settings report: what the makers
+  /// need when something did not work well.
+  String _notesReport() => [
+        'Notes of this run (newest first):',
+        for (final n in _notes) '${n.clock}  ${n.text}${n.times > 1 ? '  (×${n.times})' : ''}',
+        if (_recordedMs > 0) 'Audio: recorded ${_clock(_recordedMs)}, sent ${_clock(_uploadedMs)}',
+        'State: $_state',
+        '',
+        _settingsReport(),
+      ].join('\n');
   // Audio sent to the provider against audio recorded (this session).
   int _uploadedMs = 0;
   int _recordedMs = 0;
@@ -453,6 +483,7 @@ class _HomeScreenState extends State<HomeScreen> {
           final f = v as Map<String, dynamic>;
           _fallbackReason = f['reason'].toString();
           _fallbackText = f['carried_text'] as String;
+          _error = 'typing into the program stopped: $_fallbackReason';
         case 'Transferred':
           _fallbackReason = null;
           _fallbackText = '';
@@ -1974,6 +2005,49 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// The notes of this run as a list that opens: closed, it shows how
+  /// many there are and the newest one; open, all of them with their
+  /// time, a button that copies them with the settings, and one that
+  /// empties the list.
+  Widget _notesTile() {
+    final small = Theme.of(context).textTheme.bodySmall;
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: const EdgeInsets.only(bottom: 8),
+      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+      leading: const Icon(Icons.info_outline),
+      title: Text(_t.fmt('notesTitle', {'n': _notes.length})),
+      subtitle: Text(_notes.first.text, maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
+      children: [
+        Text(_t['notesBody'], style: small),
+        const SizedBox(height: 4),
+        Wrap(spacing: 8, children: [
+          OutlinedButton.icon(
+            icon: const Icon(Icons.copy, size: 18),
+            label: Text(_t['notesCopy']),
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: _notesReport()));
+              _snack(_t['notesCopied']);
+            },
+          ),
+          TextButton(
+            onPressed: () => setState(_notes.clear),
+            child: Text(_t['notesClear']),
+          ),
+        ]),
+        const SizedBox(height: 4),
+        for (final n in _notes)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: SelectableText(
+              '${n.clock}  ${n.text}${n.times > 1 ? '  (×${n.times})' : ''}',
+              style: small,
+            ),
+          ),
+      ],
+    );
+  }
+
   /// What the next session runs with, what it costs, and what is going on
   /// right now (state, level, errors, the fallback window's text).
   Widget _statusStrip() {
@@ -2017,10 +2091,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 6),
             ExcludeSemantics(child: LinearProgressIndicator(value: ((_level + 60) / 60).clamp(0.0, 1.0))),
-            if (_error != null) ...[
-              const SizedBox(height: 8),
-              Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            ],
+            if (_notes.isNotEmpty) _notesTile(),
             if (_suggestion.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(_t.fmt('suggested', {'s': _suggestion}))),
             if (_fallbackReason != null) ...[const SizedBox(height: 8), _fallbackCard()],
             if (_interim.isNotEmpty) ...[
@@ -3279,6 +3350,8 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             // German writing only; other languages have no such form.
             if (const {'deu', 'gsw'}.contains(_settings['providers']['language'])) _genderColonSwitch(),
+            // The languages that have spoken commands.
+            if (const {'deu', 'gsw', 'eng'}.contains(_settings['providers']['language'])) _quoteSwitch(),
           ],
         ),
       ),
@@ -3288,13 +3361,36 @@ class _HomeScreenState extends State<HomeScreen> {
   /// German: the gender colon for every feminine plural the word list
   /// knows. Plurals only; shown only while the language is German.
   Widget _genderColonSwitch() {
+    return _textSwitch('genderColonAuto', 'genderColonAutoBody', 'gender_colon_auto');
+  }
+
+  /// The spoken words for the quotation marks, in the dictation
+  /// language: on, they set the marks; off, they are written as words.
+  Widget _quoteSwitch() {
+    final english = _settings['providers']['language'] == 'eng';
     return SwitchListTile(
       contentPadding: EdgeInsets.zero,
-      title: Text(_t['genderColonAuto']),
-      subtitle: Text(_t['genderColonAutoBody']),
-      value: _text['gender_colon_auto'] as bool? ?? true,
+      title: Text(_t.fmt('quoteSwitch', {
+        'a': english ? 'Quote' : 'Zitat',
+        'b': english ? 'End quote' : 'Zitat Ende',
+      })),
+      subtitle: Text(_t['quoteSwitchBody']),
+      value: _text['quote_commands'] as bool? ?? true,
       onChanged: (b) {
-        _text['gender_colon_auto'] = b;
+        _text['quote_commands'] = b;
+        _saveSettings();
+      },
+    );
+  }
+
+  Widget _textSwitch(String title, String body, String key) {
+    return SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(_t[title]),
+      subtitle: Text(_t[body]),
+      value: _text[key] as bool? ?? true,
+      onChanged: (b) {
+        _text[key] = b;
         _saveSettings();
       },
     );
@@ -3929,6 +4025,16 @@ class LicensesScreen extends StatelessWidget {
 enum _StepKind { info, listening, ok, retry }
 
 /// One message of the guided recording.
+/// One note: when it came (last), what it says, how often in a row.
+class _Note {
+  _Note(this.at, this.text);
+  DateTime at;
+  final String text;
+  int times = 1;
+
+  String get clock => [at.hour, at.minute, at.second].map((v) => v.toString().padLeft(2, '0')).join(':');
+}
+
 class _VoiceStep {
   const _VoiceStep(this.text, this.kind);
   final String text;

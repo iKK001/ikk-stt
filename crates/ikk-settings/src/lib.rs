@@ -119,6 +119,11 @@ pub struct TextSettings {
     /// service takes any). Off: no word list is sent; the lists are kept.
     #[serde(default = "default_true")]
     pub word_proposals: bool,
+    /// "Zitat" / "Zitat Ende" (and the other spoken words for them) set
+    /// the quotation marks of the dictation language. Off: the words are
+    /// written as words.
+    #[serde(default = "default_true")]
+    pub quote_commands: bool,
 }
 
 impl Default for TextSettings {
@@ -132,6 +137,7 @@ impl Default for TextSettings {
             gender_colon_auto: false,
             training: TrainingSettings::default(),
             word_proposals: true,
+            quote_commands: true,
         }
     }
 }

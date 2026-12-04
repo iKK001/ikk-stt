@@ -151,6 +151,7 @@ pub fn start_config(settings: &Settings) -> StartConfig {
         },
         vad_mode,
         pause: session_pause,
+        quote_commands: settings.text.quote_commands,
         command_locale: match settings.providers.language.as_str() {
             "deu" | "gsw" => "de-CH".into(),
             "eng" => "en".into(),

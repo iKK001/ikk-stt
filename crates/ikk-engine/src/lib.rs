@@ -116,6 +116,9 @@ pub struct StartConfig {
     pub pause: Duration,
     /// Locale for spoken commands ("de", "de-CH", "en"); empty = no commands.
     pub command_locale: String,
+    /// "Zitat" / "Zitat Ende" (and the other words for the marks) set
+    /// quotation marks; off: they are written as words.
+    pub quote_commands: bool,
     /// Typing flow: ms per character when draining committed text into the
     /// target (even writing flow). 0 = type each final at once.
     pub flow_ms: u32,
@@ -499,6 +502,7 @@ pub struct Engine {
     /// The chosen corrector's id for live correction (from the start config).
     corrector_id: String,
     command_locale: String,
+    quote_commands: bool,
     last_level: Instant,
     /// Diagnosis: what happened since the last summary line.
     diag: Diag,
@@ -582,6 +586,7 @@ impl Engine {
             text_cfg: TextConfig::default(),
             corrector_id: String::new(),
             command_locale: String::new(),
+            quote_commands: true,
             last_level: Instant::now(),
             diag: Diag::default(),
             live: LiveTyper::default(),
@@ -1195,6 +1200,7 @@ impl Engine {
         self.text_cfg = cfg.text;
         self.corrector_id = cfg.corrector;
         self.command_locale = cfg.command_locale;
+        self.quote_commands = cfg.quote_commands;
         self.set_state(EngineState::Listening).await;
         if standby_closed {
             let _ = self.events.send(EngineEvent::VoiceStandby(false)).await;
@@ -1360,7 +1366,9 @@ impl Engine {
                 let mut capitalize_next = false;
                 if !self.command_locale.is_empty() {
                     let quotes = commands::quotation_marks(&self.language);
-                    if let Some(inline) = ikk_commands::apply_inline(&text, &self.command_locale, quotes) {
+                    if let Some(inline) =
+                        ikk_commands::apply_inline_with(&text, &self.command_locale, quotes, self.quote_commands)
+                    {
                         let _ = self.events.send(EngineEvent::CommandHeard(text.clone())).await;
                         text = inline.text;
                         capitalize_next = inline.capitalize_next;
@@ -1592,7 +1600,9 @@ impl Engine {
                             }
                             // Spoken signs inside the piece, as during the session.
                             let quotes = commands::quotation_marks(&self.language);
-                            if let Some(inline) = ikk_commands::apply_inline(&t, &self.command_locale, quotes) {
+                            if let Some(inline) =
+                                ikk_commands::apply_inline_with(&t, &self.command_locale, quotes, self.quote_commands)
+                            {
                                 t = inline.text;
                             }
                         }
@@ -1642,6 +1652,7 @@ impl Engine {
     fn spoken_command(&self, text: &str) -> Option<ikk_commands::Intent> {
         ikk_commands::match_command(text, &self.command_locale)
             .filter(|intent| *intent != ikk_commands::Intent::StopDictation || self.voice.is_some())
+            .filter(|intent| self.quote_commands || !ikk_commands::is_quote_command(intent))
     }
 
     /// Replace by voice: the selection (made by the shell, or made here
@@ -1784,7 +1795,9 @@ impl Engine {
         }
         if !self.command_locale.is_empty() {
             let quotes = commands::quotation_marks(&self.language);
-            if let Some(inline) = ikk_commands::apply_inline(&text, &self.command_locale, quotes) {
+            if let Some(inline) =
+                ikk_commands::apply_inline_with(&text, &self.command_locale, quotes, self.quote_commands)
+            {
                 text = inline.text;
             }
         }

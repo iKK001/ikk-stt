@@ -8,6 +8,16 @@ build 86; the builds before it are listed here by their dates.
 
 ## 2026-12-04
 
+- **(100)** A switch for the quotation commands, with the language (next
+  to the gender colon): on, "Zitat" and "Zitat Ende" (English: "quote"
+  and "end quote") set the quotation marks of the language as before;
+  off, the words are written as words. The other spoken signs are not
+  affected.
+  Messages are no longer shown in red. They are collected as "Notes" in
+  the status card: a list that opens, with the time of each note, a
+  button that copies the notes together with the settings (no API key,
+  no dictated text) for the makers, and one that empties the list.
+  Nothing is written to a file.
 - **(99)** One vocabulary. The personal vocabulary (so far a field with
   the language) and the training (so far a card of its own) are one card
   "Vocabulary" above the ventilator card, with one list of words and two

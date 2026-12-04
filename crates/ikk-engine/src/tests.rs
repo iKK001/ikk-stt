@@ -140,6 +140,7 @@ fn start_cfg() -> StartConfig {
         vad_mode: ikk_audio::vad::VadMode::Normal,
         pause: Duration::from_millis(300),
         command_locale: "de-CH".into(),
+        quote_commands: true,
         flow_ms: 0,
         correction: false,
         corrector: String::new(),
