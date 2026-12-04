@@ -8,6 +8,8 @@ build 86; the builds before it are listed here by their dates.
 
 ## 2026-12-04
 
+- **(98)** An exported profile file is named `<name>_profile.json`, with
+  the spaces of the name as underscores (`Anna_Muster_profile.json`).
 - **(97)** Zitat / Zitat Ende (and the other quotation commands): where
   the speech service has already set a quotation mark at that place, the
   command adds none, so no mark stands twice.

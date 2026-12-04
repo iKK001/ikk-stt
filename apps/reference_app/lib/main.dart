@@ -1790,11 +1790,15 @@ class _HomeScreenState extends State<HomeScreen> {
     final data = _profiles.exported(p['id'] as String, app: appName, build: about().buildNumber);
     final bytes = Uint8List.fromList(utf8.encode(const JsonEncoder.withIndent('  ').convert(data)));
     // Only what every file system takes in a file name.
-    final safe = title.replaceAll(RegExp(r'[^\p{L}\p{N} _-]', unicode: true), '').trim();
+    // Spaces become underscores: "Anna_Muster_profile.json".
+    final safe = title
+        .replaceAll(RegExp(r'[^\p{L}\p{N} _-]', unicode: true), '')
+        .trim()
+        .replaceAll(RegExp(r'\s+'), '_');
     try {
       final saved = await FilePicker.saveFile(
         dialogTitle: _t['exportProfile'],
-        fileName: '${safe.isEmpty ? 'profile' : safe}.profile.json',
+        fileName: safe.isEmpty ? 'profile.json' : '${safe}_profile.json',
         mimeType: 'application/json',
         bytes: bytes,
       );
