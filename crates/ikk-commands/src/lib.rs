@@ -181,18 +181,43 @@ pub fn builtin_signs(locale: &str) -> Vec<(String, String)> {
             .map(|(s, w)| (s.to_string(), w.to_string()))
             .collect::<Vec<_>>()
     };
-    if locale == "en" {
-        return own(EN_SIGNS);
+    if let Some(list) = signs_of(locale) {
+        return own(list);
     }
     if !locale.starts_with("de") {
         return Vec::new();
     }
-    let mut out = own(&[("neue zeile", "\n"), ("neuer absatz", "\n\n")]);
-    out.extend(own(PUNCTUATION));
+    // German: the words as nouns are written.
+    let mut out = own(&[("Neue Zeile", "\n"), ("Neuer Absatz", "\n\n")]);
+    out.extend(PUNCTUATION.iter().map(|(s, w)| {
+        let mut c = s.chars();
+        let said = c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect());
+        (said, w.to_string())
+    }));
     out
 }
 
-/// English: what [`match_command`] writes for a spoken sign.
+/// The sign tables of the languages whose spoken signs are a plain list.
+fn signs_of(locale: &str) -> Option<&'static [(&'static str, &'static str)]> {
+    match locale {
+        "en" => Some(EN_SIGNS),
+        "fr" => Some(FR_SIGNS),
+        "it" => Some(IT_SIGNS),
+        _ => None,
+    }
+}
+
+/// The sign a word of one of the [`signs_of`] tables stands for.
+fn listed_sign(t: &str, list: &[(&str, &str)]) -> Option<Intent> {
+    let (_, written) = list.iter().find(|(said, _)| norm(said) == t)?;
+    Some(match *written {
+        "\n" => Intent::NewLine,
+        "\n\n" => Intent::NewParagraph,
+        w => Intent::Punctuation(w.to_string()),
+    })
+}
+
+/// English, the words dictation programs use.
 const EN_SIGNS: &[(&str, &str)] = &[
     ("new line", "\n"),
     ("new paragraph", "\n\n"),
@@ -201,8 +226,99 @@ const EN_SIGNS: &[(&str, &str)] = &[
     ("comma", ","),
     ("question mark", "?"),
     ("exclamation mark", "!"),
+    ("exclamation point", "!"),
     ("colon", ":"),
     ("semicolon", ";"),
+    ("ellipsis", "…"),
+    ("open parenthesis", "("),
+    ("close parenthesis", ")"),
+    ("open paren", "("),
+    ("close paren", ")"),
+    ("hyphen", "-"),
+    ("dash", "–"),
+    ("apostrophe", "'"),
+    ("at sign", "@"),
+    ("ampersand", "&"),
+    ("percent sign", "%"),
+    ("dollar sign", "$"),
+    ("euro sign", "€"),
+    ("forward slash", "/"),
+    ("slash", "/"),
+    ("asterisk", "*"),
+    ("plus sign", "+"),
+    ("equals sign", "="),
+    ("number sign", "#"),
+    ("hashtag", "#"),
+    ("underscore", "_"),
+    ("degree sign", "°"),
+    ("section sign", "§"),
+    ("smiley face", ":-)"),
+    ("frowny face", ":-("),
+    ("winky face", ";-)"),
+];
+
+/// French. The marks that French sets off with a narrow space carry it.
+const FR_SIGNS: &[(&str, &str)] = &[
+    ("nouvelle ligne", "\n"),
+    ("à la ligne", "\n"),
+    ("nouveau paragraphe", "\n\n"),
+    ("point", "."),
+    ("virgule", ","),
+    ("point d'interrogation", "\u{202F}?"),
+    ("point d'exclamation", "\u{202F}!"),
+    ("deux points", "\u{202F}:"),
+    ("point virgule", "\u{202F};"),
+    ("points de suspension", "…"),
+    ("ouvrir la parenthèse", "("),
+    ("fermer la parenthèse", ")"),
+    ("trait d'union", "-"),
+    ("tiret", "–"),
+    ("apostrophe", "'"),
+    ("arobase", "@"),
+    ("et commercial", "&"),
+    ("signe pour cent", "%"),
+    ("signe dollar", "$"),
+    ("signe euro", "€"),
+    ("barre oblique", "/"),
+    ("astérisque", "*"),
+    ("signe plus", "+"),
+    ("signe égal", "="),
+    ("dièse", "#"),
+    ("tiret bas", "_"),
+    ("signe degré", "°"),
+    ("signe paragraphe", "§"),
+];
+
+/// Italian.
+const IT_SIGNS: &[(&str, &str)] = &[
+    ("a capo", "\n"),
+    ("nuova riga", "\n"),
+    ("nuovo paragrafo", "\n\n"),
+    ("punto", "."),
+    ("virgola", ","),
+    ("punto interrogativo", "?"),
+    ("punto esclamativo", "!"),
+    ("due punti", ":"),
+    ("punto e virgola", ";"),
+    ("puntini di sospensione", "…"),
+    ("apri parentesi", "("),
+    ("chiudi parentesi", ")"),
+    ("trattino", "-"),
+    ("lineetta", "–"),
+    ("apostrofo", "'"),
+    ("chiocciola", "@"),
+    ("e commerciale", "&"),
+    ("simbolo percento", "%"),
+    ("simbolo dollaro", "$"),
+    ("simbolo euro", "€"),
+    ("barra", "/"),
+    ("asterisco", "*"),
+    ("segno più", "+"),
+    ("segno uguale", "="),
+    ("cancelletto", "#"),
+    ("trattino basso", "_"),
+    ("simbolo grado", "°"),
+    ("simbolo paragrafo", "§"),
 ];
 
 /// [`apply_inline`] with the quotation commands on a switch.
@@ -248,7 +364,8 @@ pub fn apply_inline_rules(text: &str, locale: &str, quotes: (&str, &str), rules:
                 match intent {
                     Intent::Punctuation(p) => {
                         push_sign(&mut out, &p);
-                        if matches!(p.as_str(), "." | "!" | "?" | "…") {
+                        // (French sets a narrow space before ? and !.)
+                        if matches!(p.trim_start_matches('\u{202F}'), "." | "!" | "?" | "…") {
                             capitalize = true;
                         }
                     }
@@ -568,20 +685,27 @@ pub fn match_command(text: &str, locale: &str) -> Option<Intent> {
     }
     if locale == "en" {
         return match t.as_str() {
-            "new line" => Some(Intent::NewLine),
-            "new paragraph" => Some(Intent::NewParagraph),
             "stop dictation" => Some(Intent::StopDictation),
             "quote" | "open quote" | "begin quote" => Some(Intent::QuoteOpen),
             "end quote" | "unquote" | "close quote" => Some(Intent::QuoteClose),
-            "period" | "full stop" => Some(Intent::Punctuation(".".into())),
-            "comma" => Some(Intent::Punctuation(",".into())),
-            "question mark" => Some(Intent::Punctuation("?".into())),
-            "exclamation mark" => Some(Intent::Punctuation("!".into())),
-            "colon" => Some(Intent::Punctuation(":".into())),
-            "semicolon" => Some(Intent::Punctuation(";".into())),
             "redo" => Some(Intent::Redo),
             "capital" | "capitalize" => Some(Intent::CapitalizeNext),
-            _ => None,
+            _ => listed_sign(&t, EN_SIGNS),
+        };
+    }
+    // French and Italian: the signs and the quotation marks.
+    if locale == "fr" {
+        return match t.as_str() {
+            "ouvrir les guillemets" | "ouvrez les guillemets" => Some(Intent::QuoteOpen),
+            "fermer les guillemets" | "fermez les guillemets" => Some(Intent::QuoteClose),
+            _ => listed_sign(&t, FR_SIGNS),
+        };
+    }
+    if locale == "it" {
+        return match t.as_str() {
+            "apri virgolette" | "aperte virgolette" => Some(Intent::QuoteOpen),
+            "chiudi virgolette" | "chiuse virgolette" => Some(Intent::QuoteClose),
+            _ => listed_sign(&t, IT_SIGNS),
         };
     }
     if !locale.starts_with("de") {
@@ -825,7 +949,7 @@ mod tests {
 
     #[test]
     fn the_listed_signs_are_the_ones_matched() {
-        for locale in ["de-CH", "en"] {
+        for locale in ["de-CH", "en", "fr", "it"] {
             let signs = builtin_signs(locale);
             assert!(signs.len() >= 9, "{locale}");
             for (said, written) in signs {
@@ -837,7 +961,39 @@ mod tests {
                 assert_eq!(match_command(&said, locale), Some(want), "{locale}: {said}");
             }
         }
-        assert!(builtin_signs("fr").is_empty());
+        assert!(builtin_signs("tr").is_empty());
+    }
+
+    #[test]
+    fn each_language_has_its_own_words_for_the_signs() {
+        let fr = ("«\u{202F}", "\u{202F}»");
+        let r = apply_inline("bonjour virgule ça va point d'interrogation oui point", "fr", fr).unwrap();
+        assert_eq!(r.text, "bonjour, ça va\u{202F}? Oui.");
+        let r = apply_inline(
+            "il a dit ouvrez les guillemets bien fermez les guillemets point virgule",
+            "fr",
+            fr,
+        )
+        .unwrap();
+        assert_eq!(r.text, "il a dit «\u{202F}bien\u{202F}»\u{202F};");
+        // The German words mean nothing in French.
+        assert!(apply_inline("un Punkt et un Komma", "fr", fr).is_none());
+        let it = ("«", "»");
+        let r = apply_inline(
+            "ciao virgola come stai punto interrogativo a capo bene punto e virgola",
+            "it",
+            it,
+        )
+        .unwrap();
+        assert_eq!(r.text, "ciao, come stai?\nBene;");
+        let en = ("“", "”");
+        let r = apply_inline(
+            "well comma open paren maybe close paren dash yes exclamation point",
+            "en",
+            en,
+        )
+        .unwrap();
+        assert_eq!(r.text, "well, (maybe) – yes!");
     }
 
     #[test]

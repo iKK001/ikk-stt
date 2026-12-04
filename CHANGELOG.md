@@ -18,8 +18,14 @@ build 86; the builds before it are listed here by their dates.
   Neue Zeile ...) can be switched off one by one and own words added (a
   new word for a sign, another sign for a built-in word, a new line or
   a new paragraph). Own words also work in a language that has no
-  built-in ones. The same in every profile; a change applies from the
-  next start of the dictation.
+  built-in ones. Each dictation language has its own list; the lists
+  apply in all profiles, and a change applies from the next start of
+  the dictation.
+  English, French and Italian have built-in spoken signs of their own,
+  in the words dictation programs use ("comma", "virgule", "virgola",
+  "new line", "à la ligne", "a capo" ...), and French and Italian words
+  for the quotation marks; French sets its narrow space before ? ! : ;.
+  The German words no longer stand in for other languages.
 - **(100)** A switch for the quotation commands, with the language (next
   to the gender colon): on, "Zitat" and "Zitat Ende" (English: "quote"
   and "end quote") set the quotation marks of the language as before;

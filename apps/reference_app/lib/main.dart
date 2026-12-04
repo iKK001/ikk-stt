@@ -3537,7 +3537,7 @@ class _HomeScreenState extends State<HomeScreen> {
             // German writing only; other languages have no such form.
             if (const {'deu', 'gsw'}.contains(_settings['providers']['language'])) _genderColonSwitch(),
             // The languages that have spoken commands.
-            if (const {'deu', 'gsw', 'eng'}.contains(_settings['providers']['language'])) _quoteSwitch(),
+            if (const {'deu', 'gsw', 'eng', 'fra', 'ita'}.contains(_settings['providers']['language'])) _quoteSwitch(),
           ],
         ),
       ),
@@ -3553,13 +3553,16 @@ class _HomeScreenState extends State<HomeScreen> {
   /// The spoken words for the quotation marks, in the dictation
   /// language: on, they set the marks; off, they are written as words.
   Widget _quoteSwitch() {
-    final english = _settings['providers']['language'] == 'eng';
+    // The words as they are said in the dictation language.
+    final (open, close) = switch (_settings['providers']['language']) {
+      'eng' => ('Quote', 'End quote'),
+      'fra' => ('Ouvrez les guillemets', 'Fermez les guillemets'),
+      'ita' => ('Apri virgolette', 'Chiudi virgolette'),
+      _ => ('Zitat', 'Zitat Ende'),
+    };
     return SwitchListTile(
       contentPadding: EdgeInsets.zero,
-      title: Text(_t.fmt('quoteSwitch', {
-        'a': english ? 'Quote' : 'Zitat',
-        'b': english ? 'End quote' : 'Zitat Ende',
-      })),
+      title: Text(_t.fmt('quoteSwitch', {'a': open, 'b': close})),
       subtitle: Text(_t['quoteSwitchBody']),
       value: _text['quote_commands'] as bool? ?? true,
       onChanged: (b) {

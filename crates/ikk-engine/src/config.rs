@@ -19,6 +19,8 @@ pub fn command_locale(language: &str) -> &'static str {
     match language {
         "deu" | "gsw" => "de-CH",
         "eng" => "en",
+        "fra" => "fr",
+        "ita" => "it",
         _ => "",
     }
 }
@@ -236,13 +238,20 @@ mod tests {
         s.providers.language = "fra".into();
         let c = start_config(&s);
         assert_eq!(c.signs, [("virgule".to_string(), ",".to_string())]);
-        assert!(c.command_locale.is_empty());
+        assert_eq!(c.command_locale, "fr");
         s.providers.language = "eng".into();
         assert!(start_config(&s).signs.is_empty());
         // What the shell lists as built in.
-        assert!(builtin_signs("deu").iter().any(|(said, w)| said == "komma" && w == ","));
+        assert!(builtin_signs("deu").iter().any(|(said, w)| said == "Komma" && w == ","));
         assert_eq!(builtin_signs("gsw"), builtin_signs("deu"));
-        assert!(builtin_signs("fra").is_empty());
+        assert!(builtin_signs("fra")
+            .iter()
+            .any(|(said, w)| said == "virgule" && w == ","));
+        assert!(builtin_signs("ita")
+            .iter()
+            .any(|(said, w)| said == "virgola" && w == ","));
+        // Automatic language: which words would count is not known.
+        assert!(builtin_signs("").is_empty());
     }
 
     #[test]
