@@ -14,6 +14,9 @@ dependencies:
   flutter_secure_storage: ^11.2.0
   path_provider: ^2.1.4
   url_launcher: ^6.3.1
+  file_picker: ^13.4.1
+  # 0.8: the newer ones need a cross_file the file picker does not take yet.
+  desktop_drop: ^0.8.0
 
 dev_dependencies:
   flutter_test:

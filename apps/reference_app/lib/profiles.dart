@@ -13,6 +13,9 @@ import 'theme.dart';
 
 const kDefaultProfileId = 'default';
 
+/// What a profile file says it is (its `format` value).
+const kProfileFileFormat = 'ikk-stt-profile';
+
 /// The sections a profile owns; everything else is general.
 const kProfileSections = ['providers', 'sound', 'text'];
 
@@ -162,6 +165,81 @@ class Profiles {
     if (id == kDefaultProfileId) return;
     if (activeId == id) activate(kDefaultProfileId);
     list.removeWhere((p) => p['id'] == id);
+  }
+
+  /// The profile [id] as the content of a profile file: its name, icon,
+  /// colour and the three sections in full (trained words included).
+  /// No key is part of it (the keys are in the system's key store), nor
+  /// the recorded start and stop commands (they stay on the device).
+  Map<String, dynamic> exported(String id, {required String app, required int build}) {
+    if (id == activeId) storeActive();
+    final p = byId(id) ?? active;
+    return {
+      'format': kProfileFileFormat,
+      'version': 1,
+      'app': app,
+      'build': build,
+      'profile': deepCopy({
+        for (final k in ['title', 'subtitle', 'icon', 'color', ...kProfileSections])
+          if (p[k] != null) k: p[k],
+      }),
+    };
+  }
+
+  /// A new profile from the content of a profile file ([file], decoded
+  /// JSON); null when it is not one. The file's values are laid over the
+  /// plain setup, so a file that lacks a value (an older or a newer
+  /// build wrote it) still gives a whole profile. It always becomes a
+  /// personal profile with an id of its own, also when the file was made
+  /// from a Default profile. A speech service this build does not have
+  /// ([providers] lists the ones it has) gives way to the one in use.
+  /// Added to the list, not activated; the caller saves, and takes the
+  /// profile out again when the saving refuses it.
+  Map<String, dynamic>? imported(Object? file, {required String fallbackTitle, required List<String> providers}) {
+    if (file is! Map<String, dynamic>) return null;
+    final inner = file['profile'];
+    final src = inner is Map<String, dynamic> ? inner : file;
+    if (src['sound'] is! Map<String, dynamic> || src['providers'] is! Map<String, dynamic>) return null;
+    storeActive();
+    final base = deepCopy(_sectionsOf(byId(kDefaultProfileId) ?? settings));
+    for (final s in kProfileSections) {
+      final from = src[s];
+      if (from is! Map<String, dynamic>) continue;
+      final to = base[s];
+      base[s] = to is Map<String, dynamic> ? _laidOver(to, deepCopy(from)) : deepCopy(from);
+    }
+    final service = base['providers'] as Map<String, dynamic>;
+    if (providers.isNotEmpty && !providers.contains(service['active'])) {
+      service['active'] = (settings['providers'] as Map<String, dynamic>?)?['active'] ?? providers.first;
+    }
+    var title = src['title'] is String ? (src['title'] as String).trim() : '';
+    if (title.isEmpty) title = fallbackTitle;
+    final taken = {for (final p in list) p['title']};
+    final wanted = title;
+    for (var n = 2; taken.contains(title); n++) {
+      title = '$wanted $n';
+    }
+    final color = src['color'];
+    final p = <String, dynamic>{
+      'id': _newId(),
+      'title': title,
+      'subtitle': src['subtitle'] is String ? src['subtitle'] : '',
+      'icon': kProfileIcons.containsKey(src['icon']) ? src['icon'] : 'voice',
+      'color': color is int ? color.clamp(0, kProfileColors.length - 1) : 1,
+      ...base,
+    };
+    list.add(p);
+    return p;
+  }
+
+  /// [over] laid over [base]: sections inside sections are merged, every
+  /// other value of [over] takes the place of the one in [base].
+  static Map<String, dynamic> _laidOver(Map<String, dynamic> base, Map<String, dynamic> over) {
+    over.forEach((k, v) {
+      final b = base[k];
+      base[k] = (b is Map<String, dynamic> && v is Map<String, dynamic>) ? _laidOver(b, v) : v;
+    });
+    return base;
   }
 
   static String _newId() => 'p${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}';

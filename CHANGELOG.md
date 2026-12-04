@@ -8,6 +8,14 @@ build 86; the builds before it are listed here by their dates.
 
 ## 2026-12-04
 
+- **(96)** Profiles as files. "Export profile" in a profile's header saves
+  the profile (Default or personal) as a JSON file: name, icon, colour
+  and every setting of the profile, trained words included. No API key is
+  in the file, and not the recorded start and stop commands. The plus
+  button now asks: create with the wizard, or import a profile from a
+  file; a profile file dropped on the window is imported too. An imported
+  profile is always a new personal profile and becomes the active one; a
+  file that is not a profile file changes nothing.
 - **(95)** On-device corrector: a word (or up to three) picked for
   correction with the correction button is spelled boldly: capitalised
   words are respelled too, and the dictionary word may be two letters

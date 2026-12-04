@@ -9,6 +9,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:desktop_drop/desktop_drop.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -143,6 +145,9 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _wizardPrevActive;
   final _nameCtl = TextEditingController();
   final _subCtl = TextEditingController();
+  /// A file is held over the window (desktop): the profile list shows
+  /// where it goes.
+  bool _dropping = false;
   bool get _mobile => Platform.isIOS || Platform.isAndroid;
 
   @override
@@ -1598,13 +1603,23 @@ class _HomeScreenState extends State<HomeScreen> {
       _ => _t['general'],
     };
     return Scaffold(
-      body: Row(
+      // A profile file dropped anywhere on the window is taken in; the
+      // profile list shows it while the file is held over the window.
+      body: DropTarget(
+        onDragEntered: (_) => setState(() => _dropping = true),
+        onDragExited: (_) => setState(() => _dropping = false),
+        onDragDone: (d) {
+          setState(() => _dropping = false);
+          if (d.files.isNotEmpty) _importDropped(d.files.first.path);
+        },
+        child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SizedBox(
             width: 272,
             child: Material(
-              color: scheme.surfaceContainerLow,
+              color: _dropping ? scheme.primaryContainer : scheme.surfaceContainerLow,
+              shape: _dropping ? Border.all(color: scheme.primary, width: 3) : null,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -1621,8 +1636,14 @@ class _HomeScreenState extends State<HomeScreen> {
                   // many profiles there are.
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-                    child: AddProfileChip(label: _t['newProfile'], onTap: () => _startWizard()),
+                    child: AddProfileChip(label: _t['newProfile'], onTap: _addProfile),
                   ),
+                  if (_dropping)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                      child: Text(_t['dropProfileHere'],
+                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: scheme.onPrimaryContainer)),
+                    ),
                   Expanded(
                     child: ListView(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -1675,6 +1696,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ],
+        ),
       ),
       floatingActionButton: _floatingSupported ? null : _micFab(),
     );
@@ -1735,6 +1757,112 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) setState(() {});
   }
 
+  /// The plus button: a new profile with the wizard, or one from a file.
+  Future<void> _addProfile() async {
+    final choice = await showDialog<int>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text(_t['newProfile']),
+        children: [
+          ListTile(
+            leading: const Icon(Icons.auto_fix_high_outlined),
+            title: Text(_t['createWithWizard']),
+            onTap: () => Navigator.pop(ctx, 0),
+          ),
+          ListTile(
+            leading: const Icon(Icons.file_upload_outlined),
+            title: Text(_t['importProfile']),
+            subtitle: Text(_t['importProfileSub']),
+            onTap: () => Navigator.pop(ctx, 1),
+          ),
+        ],
+      ),
+    );
+    if (choice == 0) await _startWizard();
+    if (choice == 1) await _pickProfileFile();
+  }
+
+  /// The profile as a file the user places: name, icon, colour and every
+  /// setting of the profile, trained words included. Keys and the
+  /// recorded commands are not in it (see [Profiles.exported]).
+  Future<void> _exportProfile(Map<String, dynamic> p) async {
+    final title = (p['title'] as String? ?? '').trim();
+    final data = _profiles.exported(p['id'] as String, app: appName, build: about().buildNumber);
+    final bytes = Uint8List.fromList(utf8.encode(const JsonEncoder.withIndent('  ').convert(data)));
+    // Only what every file system takes in a file name.
+    final safe = title.replaceAll(RegExp(r'[^\p{L}\p{N} _-]', unicode: true), '').trim();
+    try {
+      final saved = await FilePicker.saveFile(
+        dialogTitle: _t['exportProfile'],
+        fileName: '${safe.isEmpty ? 'profile' : safe}.profile.json',
+        mimeType: 'application/json',
+        bytes: bytes,
+      );
+      if (saved != null) _snack(_t.fmt('profileExported', {'n': title}));
+    } catch (e) {
+      _snack(_t.fmt('profileExportFailed', {'e': e}));
+    }
+  }
+
+  Future<void> _pickProfileFile() async {
+    try {
+      final picked = await FilePicker.pickFiles(
+        dialogTitle: _t['importProfile'],
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+      );
+      if (picked.isEmpty) return;
+      final f = picked.first;
+      if ((await f.length() ?? 0) > _profileFileMax) return _snack(_t['importNotProfile']);
+      await _importProfile(utf8.decode(await f.readAsBytes()));
+    } catch (_) {
+      _snack(_t['importNotProfile']);
+    }
+  }
+
+  Future<void> _importDropped(String path) async {
+    // The wizard edits a profile live: nothing is taken in meanwhile.
+    if (_wizardStep != null) return;
+    try {
+      final f = File(path);
+      if (await f.length() > _profileFileMax) return _snack(_t['importNotProfile']);
+      await _importProfile(await f.readAsString());
+    } catch (_) {
+      _snack(_t['importNotProfile']);
+    }
+  }
+
+  /// No profile file is anywhere near this size (trained words included).
+  static const _profileFileMax = 4 * 1024 * 1024;
+
+  /// A profile file's content becomes a new profile and the active one.
+  /// The settings store reads every value as it saves: a file with a
+  /// value it cannot read is refused and nothing is changed.
+  Future<void> _importProfile(String content) async {
+    Object? data;
+    try {
+      data = jsonDecode(content);
+    } catch (_) {}
+    final p = _profiles.imported(data, fallbackTitle: _t['newProfile'], providers: _providers);
+    if (p == null) return _snack(_t['importNotProfile']);
+    try {
+      await settingsSave(path: _settingsPath, json: jsonEncode(_settings));
+    } catch (_) {
+      _profiles.list.removeWhere((q) => identical(q, p));
+      return _snack(_t['importNotProfile']);
+    }
+    if (_listening) _stop();
+    _profiles.activate(p['id'] as String);
+    await _saveSettings();
+    await _loadKey();
+    _voiceModel = null;
+    _voiceOn = false;
+    await _loadVoice();
+    _applyVoice();
+    if (mounted) setState(() => _tab = 0);
+    _snack(_t.fmt('profileImported', {'n': p['title']}));
+  }
+
   /// The active profile: chips (phone), header, the six sections, status.
   Widget _profilePage({required bool showChips}) {
     final p = _profiles.active;
@@ -1750,7 +1878,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 // First: in reach without scrolling past every profile.
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
-                  child: AddProfileChip(label: _t['newProfile'], compact: true, onTap: () => _startWizard()),
+                  child: AddProfileChip(label: _t['newProfile'], compact: true, onTap: _addProfile),
                 ),
                 for (final q in _profiles.list)
                   Padding(
@@ -1833,6 +1961,11 @@ class _HomeScreenState extends State<HomeScreen> {
             tooltip: _t['editProfile'],
             icon: const Icon(Icons.edit_outlined),
             onPressed: () => _startWizard(id: p['id'] as String),
+          ),
+          IconButton(
+            tooltip: _t['exportProfile'],
+            icon: const Icon(Icons.file_download_outlined),
+            onPressed: () => _exportProfile(p),
           ),
           if (!isDefault)
             IconButton(
