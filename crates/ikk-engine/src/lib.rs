@@ -1136,6 +1136,20 @@ impl Engine {
         if cfg.session.credential.is_none() {
             cfg.session.credential = self.credentials.get(&cfg.session.provider).cloned();
         }
+        // Text models with a stored key the person has allowed.
+        if cfg.session.text_models.is_empty() {
+            for id in self.registry.corrector_ids() {
+                let Some(model) = self.registry.corrector_named(id).filter(|m| !m.local()) else {
+                    continue;
+                };
+                if self.consent.decision(id) != Decision::Allowed {
+                    continue;
+                }
+                if let Some(credential) = self.credentials.get(&ProviderId(id.to_string())).cloned() {
+                    cfg.session.text_models.push(ikk_stt::TextModel { model, credential });
+                }
+            }
+        }
         self.session_text.clear();
         self.dictation = commands::Dictation {
             caret_from_end: Some(0),

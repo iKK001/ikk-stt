@@ -86,6 +86,7 @@ pub fn start_config(settings: &Settings) -> StartConfig {
         }
     }
     session.hints = settings.text.word_proposals;
+    session.extra = settings.sound.extra.clone();
     session.vocabulary = settings.text.training.vocabulary();
     session.learned = learned.clone();
     session.endpointing = Duration::from_millis(settings.sound.vad.silence_duration_ms as u64);

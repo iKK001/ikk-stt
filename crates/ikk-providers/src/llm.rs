@@ -137,21 +137,27 @@ fn changed(original: &str, answer: &str) -> Option<String> {
 
 impl AiCorrector {
     /// One question to the text model: `system` says what to do with `text`.
-    async fn ask(&self, system: &str, text: &str, key: String) -> Result<String, SttError> {
+    async fn question(&self, system: &str, text: &str, key: String) -> Result<String, SttError> {
+        self.question_to(&self.model(), system, text, key).await
+    }
+
+    async fn question_to(&self, model: &str, system: &str, text: &str, key: String) -> Result<String, SttError> {
         let err = |e: reqwest::Error| SttError::Provider(ErrorClass::from_message(&e.to_string()));
-        let model = self.model();
         let (request, headers): (serde_json::Value, Vec<(&str, String)>) = match self.vendor {
-            Vendor::OpenAi => (
-                serde_json::json!({
+            Vendor::OpenAi => {
+                let mut request = serde_json::json!({
                     "model": model,
-                    "temperature": 0,
                     "messages": [
                         {"role": "system", "content": system},
                         {"role": "user", "content": text},
                     ],
-                }),
-                vec![("Authorization", format!("Bearer {key}"))],
-            ),
+                });
+                // The models after gpt-4 take only their default temperature.
+                if model.starts_with("gpt-4") {
+                    request["temperature"] = 0.into();
+                }
+                (request, vec![("Authorization", format!("Bearer {key}"))])
+            }
             Vendor::Anthropic => (
                 serde_json::json!({
                     "model": model,
@@ -297,6 +303,24 @@ impl TextCorrector for AiCorrector {
     fn set_broken_words(&self, on: bool) {
         self.broken_words.store(on, std::sync::atomic::Ordering::Relaxed);
     }
+    async fn ask(
+        &self,
+        instruction: &str,
+        text: &str,
+        model: &str,
+        credential: Option<&str>,
+    ) -> Result<String, SttError> {
+        let key = credential.ok_or(SttError::MissingCredential)?.trim().to_string();
+        if key.is_empty() {
+            return Err(SttError::MissingCredential);
+        }
+        let model = if model.trim().is_empty() {
+            self.model()
+        } else {
+            model.trim().to_string()
+        };
+        self.question_to(&model, instruction, text, key).await
+    }
     async fn suggest(
         &self,
         marked: &str,
@@ -313,7 +337,7 @@ impl TextCorrector for AiCorrector {
         } else {
             format!("MARKED: {}\nCONTEXT: {}", marked.trim(), context.trim())
         };
-        let answer = self.ask(&suggest_instruction(language), &question, key).await?;
+        let answer = self.question(&suggest_instruction(language), &question, key).await?;
         let found = candidates(marked, &answer);
         if found.is_empty() {
             // Why nothing can be offered: what the model wrote instead.
@@ -333,7 +357,7 @@ impl TextCorrector for AiCorrector {
             self.gender_colon.load(std::sync::atomic::Ordering::Relaxed),
             self.broken_words.load(std::sync::atomic::Ordering::Relaxed),
         );
-        let answer = self.ask(&system, text, key).await?;
+        let answer = self.question(&system, text, key).await?;
         let model = self.model();
         let corrected = changed(text, &singular_without_colon(text, &answer));
         debug!(vendor = ?self.vendor, model = %model, changed = corrected.is_some(), "text model answered");

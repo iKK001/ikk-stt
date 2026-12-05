@@ -635,6 +635,21 @@ async fn main() -> anyhow::Result<()> {
             let pause = pause_ms.unwrap_or(settings.sound.vad.silence_duration_ms);
             cfg.endpointing = Duration::from_millis(pause as u64);
 
+            cfg.extra = stage_values(&stages)?;
+            // Text models with a key at hand, for session kinds that ask one.
+            for id in reg.corrector_ids() {
+                let key = if key_from_app {
+                    credential_from_app(id).ok()
+                } else {
+                    std::env::var(format!("{}_API_KEY", id.to_uppercase())).ok()
+                };
+                if let (Some(model), Some(key)) = (reg.corrector_named(id).filter(|m| !m.local()), key) {
+                    cfg.text_models.push(ikk_stt::TextModel {
+                        model,
+                        credential: Secret::new(key),
+                    });
+                }
+            }
             let frames = wav_frames(&file, agc, stage_values(&stages)?)?;
             let total: f64 = frames.iter().map(|f| f.duration().as_secs_f64()).sum();
             eprintln!(
@@ -847,6 +862,7 @@ async fn main() -> anyhow::Result<()> {
             start.capture.agc = agc;
             // Added stages: only what the command line says.
             start.capture.extra = stage_values(&stages)?;
+            start.session.extra = stage_values(&stages)?;
             start.flow_ms = if to_cursor { 10 } else { 0 };
 
             let sink: Box<dyn TextSink> = if to_cursor {

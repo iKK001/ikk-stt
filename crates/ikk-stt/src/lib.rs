@@ -135,6 +135,25 @@ pub struct SessionConfig {
     /// The speaker is on a ventilator: pauses up to `longest` belong to
     /// the sentence, also inside a word (batch sessions).
     pub breath: Option<BreathPauses>,
+    /// Values for session kinds a program adds ([`add_session`]); unused
+    /// without them.
+    pub extra: serde_json::Map<String, serde_json::Value>,
+    /// Text models such a session kind may ask: those the person has
+    /// stored a key for and allowed. Unused by the built-in kinds.
+    pub text_models: Vec<TextModel>,
+}
+
+/// A text model with the person's key (see [`SessionConfig::text_models`]).
+#[derive(Clone)]
+pub struct TextModel {
+    pub model: Arc<dyn TextCorrector>,
+    pub credential: Secret,
+}
+
+impl std::fmt::Debug for TextModel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "TextModel({})", self.model.id())
+    }
 }
 
 /// See [`SessionConfig::breath`].
@@ -194,6 +213,8 @@ impl SessionConfig {
             learned: Vec::new(),
             vocabulary: Vec::new(),
             hints: true,
+            extra: serde_json::Map::new(),
+            text_models: Vec::new(),
         }
     }
 }
@@ -453,12 +474,30 @@ pub fn text_fits_language(text: &str, language: &str) -> bool {
     foreign * 2 < letters.len()
 }
 
-/// Opens the best session for the config: streaming if requested and
-/// supported, otherwise chunked batch over `transcribe`.
+/// A session kind added by the program that links it: gets the provider
+/// and the config (its own values in [`SessionConfig::extra`]) and
+/// answers with a session, or `None` to leave the choice to
+/// [`open_session`].
+pub type SessionFactory = fn(Arc<dyn Provider>, &SessionConfig) -> Option<Box<dyn StreamingSession>>;
+
+static SESSION_FACTORY: std::sync::OnceLock<SessionFactory> = std::sync::OnceLock::new();
+
+/// Adds a session kind, asked first by every [`open_session`] from now
+/// on. Once per program; a second call changes nothing.
+pub fn add_session(factory: SessionFactory) {
+    let _ = SESSION_FACTORY.set(factory);
+}
+
+/// Opens the best session for the config: an added kind if it takes the
+/// config, streaming if requested and supported, otherwise chunked batch
+/// over `transcribe`.
 pub async fn open_session(
     provider: Arc<dyn Provider>,
     cfg: &SessionConfig,
 ) -> Result<Box<dyn StreamingSession>, SttError> {
+    if let Some(session) = SESSION_FACTORY.get().and_then(|f| f(provider.clone(), cfg)) {
+        return Ok(session);
+    }
     let caps = provider.capabilities();
     if caps.streaming && (cfg.transfer == TransferMode::Streaming || !caps.batch) {
         return provider.stream(cfg).await;
@@ -576,6 +615,17 @@ pub trait TextCorrector: Send + Sync {
     /// Text-model correctors: the speaker is on a ventilator, a word may
     /// have come back in parts. Rule-based checkers ignore it.
     fn set_broken_words(&self, _on: bool) {}
+    /// Text models: one free question. `instruction` says what to do with
+    /// `text`; `model` names the model to ask (empty = the one set).
+    async fn ask(
+        &self,
+        _instruction: &str,
+        _text: &str,
+        _model: &str,
+        _credential: Option<&str>,
+    ) -> Result<String, SttError> {
+        Err(SttError::Unsupported)
+    }
 }
 
 #[cfg(test)]
