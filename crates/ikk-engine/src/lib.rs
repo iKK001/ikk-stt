@@ -138,6 +138,26 @@ pub struct StartConfig {
 /// The correction button's provider call gets this long; dictated words
 /// wait meanwhile, so it is short.
 const RANGE_CORRECTION_TIMEOUT: Duration = Duration::from_secs(25);
+/// So much of what earlier dictations wrote goes along with a new one
+/// (characters).
+const EARLIER_TEXT_CHARS: usize = 3000;
+
+/// Adds a finished dictation's text to the text of the earlier ones and
+/// keeps the last `most` characters.
+fn keep_earlier(earlier: &mut String, text: &str, most: usize) {
+    let text = text.trim();
+    if text.is_empty() {
+        return;
+    }
+    if !earlier.is_empty() {
+        earlier.push(' ');
+    }
+    earlier.push_str(text);
+    let extra = earlier.chars().count().saturating_sub(most);
+    if extra > 0 {
+        *earlier = earlier.chars().skip(extra).collect();
+    }
+}
 
 /// What the correction button corrects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -496,6 +516,9 @@ pub struct Engine {
     state: EngineState,
     output_mode: OutputMode,
     session_text: String,
+    /// The end of what earlier dictations of this run wrote (see
+    /// [`SessionConfig::context`]); emptied with the session text.
+    earlier_text: String,
     events: mpsc::Sender<EngineEvent>,
     // Live session parts.
     capture: Option<Box<dyn Capture>>,
@@ -583,6 +606,7 @@ impl Engine {
             state: EngineState::Idle,
             output_mode: OutputMode::Inject,
             session_text: String::new(),
+            earlier_text: String::new(),
             events: ev_tx,
             capture: None,
             session: None,
@@ -737,6 +761,7 @@ impl Engine {
             EngineCommand::TransferToTarget => self.transfer().await,
             EngineCommand::ClearSessionText => {
                 self.session_text.clear();
+                self.earlier_text.clear();
                 self.dictation = commands::Dictation {
                     caret_from_end: Some(0),
                     ..Default::default()
@@ -1149,6 +1174,30 @@ impl Engine {
                     cfg.session.text_models.push(ikk_stt::TextModel { model, credential });
                 }
             }
+        }
+        // Other speech services with a stored key the person has allowed.
+        if cfg.session.other_readers.is_empty() {
+            for id in self.registry.ids() {
+                if id == cfg.session.provider || self.consent.decision(&id.0) != Decision::Allowed {
+                    continue;
+                }
+                let Some(other) = self.registry.get(&id) else { continue };
+                let c = other.capabilities();
+                if !c.batch || c.own_audio || !c.requires_network {
+                    continue;
+                }
+                if let Some(credential) = self.credentials.get(&id).cloned() {
+                    cfg.session.other_readers.push(ikk_stt::OtherReader {
+                        provider: other,
+                        credential,
+                    });
+                }
+            }
+        }
+        // What the dictation before wrote is the text before this one.
+        keep_earlier(&mut self.earlier_text, &self.session_text, EARLIER_TEXT_CHARS);
+        if cfg.session.context.is_empty() {
+            cfg.session.context = self.earlier_text.clone();
         }
         self.session_text.clear();
         self.dictation = commands::Dictation {

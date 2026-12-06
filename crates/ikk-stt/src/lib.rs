@@ -141,6 +141,28 @@ pub struct SessionConfig {
     /// Text models such a session kind may ask: those the person has
     /// stored a key for and allowed. Unused by the built-in kinds.
     pub text_models: Vec<TextModel>,
+    /// The end of what earlier dictations of this program run wrote: for
+    /// session kinds that judge a text by what stands before it. Unused
+    /// by the built-in kinds.
+    pub context: String,
+    /// Other speech services such a session kind may ask as well: those
+    /// the person has stored a key for and allowed. Unused by the
+    /// built-in kinds.
+    pub other_readers: Vec<OtherReader>,
+}
+
+/// A speech service with the person's key (see
+/// [`SessionConfig::other_readers`]).
+#[derive(Clone)]
+pub struct OtherReader {
+    pub provider: Arc<dyn Provider>,
+    pub credential: Secret,
+}
+
+impl std::fmt::Debug for OtherReader {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "OtherReader({})", self.provider.id().0)
+    }
 }
 
 /// A text model with the person's key (see [`SessionConfig::text_models`]).
@@ -215,6 +237,8 @@ impl SessionConfig {
             hints: true,
             extra: serde_json::Map::new(),
             text_models: Vec::new(),
+            context: String::new(),
+            other_readers: Vec::new(),
         }
     }
 }

@@ -1333,3 +1333,15 @@ fn replacement_follows_case_and_sign_of_the_replaced_text() {
         "das grosse Haus am See"
     );
 }
+
+#[test]
+fn earlier_dictations_are_kept_up_to_a_length() {
+    let mut earlier = String::new();
+    keep_earlier(&mut earlier, "  ", 20);
+    assert_eq!(earlier, "");
+    keep_earlier(&mut earlier, " Grüsse aus Zürich. ", 20);
+    assert_eq!(earlier, "Grüsse aus Zürich.");
+    keep_earlier(&mut earlier, "Bis bald.", 20);
+    assert_eq!(earlier, "us Zürich. Bis bald.");
+    assert_eq!(earlier.chars().count(), 20);
+}

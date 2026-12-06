@@ -636,6 +636,26 @@ async fn main() -> anyhow::Result<()> {
             cfg.endpointing = Duration::from_millis(pause as u64);
 
             cfg.extra = stage_values(&stages)?;
+            // Other speech services with a key at hand, likewise.
+            for id in reg.ids() {
+                if id.0 == provider {
+                    continue;
+                }
+                let key = if key_from_app {
+                    credential_from_app(&id.0).ok()
+                } else {
+                    std::env::var(format!("{}_API_KEY", id.0.to_uppercase())).ok()
+                };
+                if let (Some(other), Some(key)) = (reg.get(&id), key.filter(|k| !k.is_empty())) {
+                    let c = other.capabilities();
+                    if c.batch && !c.own_audio && c.requires_network {
+                        cfg.other_readers.push(ikk_stt::OtherReader {
+                            provider: other,
+                            credential: Secret::new(key),
+                        });
+                    }
+                }
+            }
             // Text models with a key at hand, for session kinds that ask one.
             for id in reg.corrector_ids() {
                 let key = if key_from_app {
