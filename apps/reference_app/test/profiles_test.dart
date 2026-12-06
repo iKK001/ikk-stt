@@ -99,4 +99,40 @@ void main() {
     expect(a.imported(jsonDecode('{"sound": 1, "providers": {}}'), fallbackTitle: 'New', providers: const []), isNull);
     expect(a.list.length, 1);
   });
+
+  test('a profile the program brings along is made once beside Default', () {
+    final p = fresh();
+    final spec = <String, dynamic>{
+      'id': 'own_1',
+      'title': 'Own 1',
+      'subtitle': 'Service',
+      'provider': 'elevenlabs',
+      'sound': {'extra': true},
+      'vad': {'silence_duration_ms': 4000},
+      'text': {'live_correction': false},
+    };
+    expect(p.ensureAdded(null), isFalse);
+    expect(p.ensureAdded(spec), isTrue);
+    expect(p.ensureAdded(spec), isFalse);
+    final own = p.byId('own_1')!;
+    expect(own['title'], 'Own 1');
+    expect((own['providers'] as Map)['active'], 'elevenlabs');
+    expect(((own['providers'] as Map)['options'] as Map)['elevenlabs'], {'transfer': 'Batch'});
+    final sound = own['sound'] as Map;
+    expect(sound['impaired_voice'], isTrue);
+    expect(sound['extra'], isTrue);
+    expect((sound['vad'] as Map)['silence_duration_ms'], 4000);
+    expect((own['text'] as Map)['live_correction'], isFalse);
+    // Default and the active profile stay as they were.
+    expect(p.activeId, isNot('own_1'));
+    expect((p.byId(kDefaultProfileId)!['providers'] as Map)['active'], 'deepgram');
+    // A later shape replaces the earlier one and stays active when that was.
+    p.activate('own_1');
+    expect(p.ensureAdded({...spec, 'id': 'own_1b', 'replaces': ['own_1'], 'sound': {'vad': {'refine': false}}}), isTrue);
+    expect(p.byId('own_1'), isNull);
+    expect(p.activeId, 'own_1b');
+    final vad = (p.byId('own_1b')!['sound'] as Map)['vad'] as Map;
+    expect(vad['refine'], isFalse);
+    expect(vad['silence_duration_ms'], 4000);
+  });
 }

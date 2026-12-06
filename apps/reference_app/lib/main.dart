@@ -228,7 +228,8 @@ class _HomeScreenState extends State<HomeScreen> {
       defaultSubtitle: _t['defaultProfileSub'],
       impairedTitle: _t['impairedProfileTitle'],
     );
-    if (!hadProfiles) {
+    final added = _profiles.ensureAdded(addedProfile());
+    if (!hadProfiles || added) {
       try {
         await settingsSave(path: _settingsPath, json: jsonEncode(_settings));
       } catch (_) {}
