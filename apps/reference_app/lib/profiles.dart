@@ -109,6 +109,53 @@ class Profiles {
     }
   }
 
+  /// A profile the program brings along ([spec], see `addedProfile`): made
+  /// once from Default's sections with the impaired-voice preset and the
+  /// values of [spec] laid over it; not activated. It is made again when
+  /// it was deleted; profiles named under `replaces` are removed for it.
+  /// True when the list changed.
+  bool ensureAdded(Map<String, dynamic>? spec) {
+    final def = byId(kDefaultProfileId);
+    if (spec == null || def == null || byId(spec['id'] as String) != null) return false;
+    // Earlier shapes of the same profile go; one that was active stays so.
+    var wasActive = false;
+    for (final old in (spec['replaces'] as List?) ?? const []) {
+      if (byId(old as String) == null) continue;
+      wasActive = wasActive || activeId == old;
+      delete(old);
+    }
+    final p = <String, dynamic>{
+      'id': spec['id'],
+      'title': spec['title'],
+      'subtitle': spec['subtitle'] ?? '',
+      'icon': spec['icon'] ?? 'star',
+      'color': spec['color'] ?? 0,
+      for (final s in kProfileSections)
+        if (def[s] != null) s: deepCopy(def[s] as Map<String, dynamic>),
+    };
+    if (p['providers'] == null || p['sound'] == null) return false;
+    final providers = p['providers'] as Map<String, dynamic>;
+    if (spec['provider'] != null) providers['active'] = spec['provider'];
+    final sound = p['sound'] as Map<String, dynamic>;
+    sound['vad'] ??= <String, dynamic>{};
+    applyVoicePreset(p, true);
+    // A value that is a group of values is laid over the group that is there.
+    deepCopy((spec['sound'] as Map<String, dynamic>?) ?? {}).forEach((k, v) {
+      final has = sound[k];
+      if (v is Map<String, dynamic> && has is Map<String, dynamic>) {
+        has.addAll(v);
+      } else {
+        sound[k] = v;
+      }
+    });
+    (sound['vad'] as Map<String, dynamic>).addAll((spec['vad'] as Map<String, dynamic>?) ?? {});
+    final text = p['text'] as Map<String, dynamic>?;
+    text?.addAll((spec['text'] as Map<String, dynamic>?) ?? {});
+    list.add(p);
+    if (wasActive) activate(p['id'] as String);
+    return true;
+  }
+
   /// The top-level sections (the live copy) into the active profile. The
   /// Default profile is always the plain setup: whatever a page wrote,
   /// the plain values are put back before storing.

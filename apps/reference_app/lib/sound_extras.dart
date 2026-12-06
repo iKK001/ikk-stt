@@ -26,6 +26,12 @@ void soundPlain(Map<String, dynamic> sound) {}
 /// Further values of the two presets of a personal profile.
 void soundPreset(Map<String, dynamic> sound, {required bool impaired}) {}
 
+/// A profile the program adds beside Default at start, or null: `id`,
+/// `title`, `subtitle`, `icon`, `color`, the speech service `provider`
+/// and values laid over the impaired-voice preset (`sound`, `vad`, `text`);
+/// `replaces` names earlier ids of the same profile, which are removed.
+Map<String, dynamic>? addedProfile() => null;
+
 /// A further part of the summary line, or null.
 String? soundSummary(UiStrings t, Map<String, dynamic> sound) => null;
 
