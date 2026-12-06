@@ -286,7 +286,7 @@ mod tests {
     }
 
     #[test]
-    fn ventilator_sends_pieces_and_waits_out_a_breath() {
+    fn ventilator_sends_batches_and_waits_out_a_breath() {
         let mut settings = Settings::default();
         settings.sound.vad.silence_duration_ms = 900;
         settings
