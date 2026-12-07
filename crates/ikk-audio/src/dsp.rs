@@ -45,10 +45,75 @@ pub fn resample_linear(input: &[f32], from_hz: u32, to_hz: u32) -> Vec<f32> {
     out
 }
 
+/// The same conversion for a stream that arrives block by block: the
+/// low-pass filter and the place between two samples carry over from one
+/// block to the next. [`resample_linear`] on each block alone starts the
+/// filter anew every few milliseconds, which puts a small step at every
+/// block edge (a buzz at the block rate under the speech).
+pub struct Resampler {
+    from_hz: u32,
+    to_hz: u32,
+    taps: Vec<f32>,
+    /// The last `taps.len() - 1` samples of the blocks before.
+    history: Vec<f32>,
+    /// The last filtered sample of the block before.
+    previous: f32,
+    /// Where the next output sample lies, in filtered samples from the
+    /// first one of the next block (between −1 and 0 across an edge).
+    position: f64,
+}
+
+impl Resampler {
+    pub fn new(from_hz: u32, to_hz: u32) -> Self {
+        let taps = if to_hz < from_hz && to_hz > 0 {
+            low_pass_taps(from_hz, to_hz).to_vec()
+        } else {
+            vec![1.0]
+        };
+        Self {
+            from_hz,
+            to_hz,
+            history: vec![0.0; taps.len() - 1],
+            taps,
+            previous: 0.0,
+            position: 0.0,
+        }
+    }
+
+    /// The next block of the stream, converted.
+    pub fn process(&mut self, input: &[f32]) -> Vec<f32> {
+        if self.from_hz == self.to_hz || self.from_hz == 0 || self.to_hz == 0 || input.is_empty() {
+            return input.to_vec();
+        }
+        let mut all = std::mem::take(&mut self.history);
+        all.extend_from_slice(input);
+        let n = input.len();
+        let filtered: Vec<f32> = (0..n)
+            .map(|i| self.taps.iter().zip(&all[i..]).map(|(t, s)| t * s).sum())
+            .collect();
+        self.history = all[all.len() - (self.taps.len() - 1)..].to_vec();
+        let step = self.from_hz as f64 / self.to_hz as f64;
+        let mut out = Vec::with_capacity((n as f64 / step) as usize + 1);
+        while self.position <= (n - 1) as f64 {
+            let at = self.position.floor();
+            let frac = (self.position - at) as f32;
+            let s0 = if at < 0.0 { self.previous } else { filtered[at as usize] };
+            let s1 = filtered[((at + 1.0) as usize).min(n - 1)];
+            out.push(s0 + (s1 - s0) * frac);
+            self.position += step;
+        }
+        self.position -= n as f64;
+        self.previous = filtered[n - 1];
+        out
+    }
+}
+
+const LOW_PASS_TAPS: usize = 31;
+
 /// Windowed-sinc low-pass at 0.45 × the new sample rate (31 taps,
 /// Blackman window): cheap, linear phase, about −60 dB in the stop band.
-fn anti_alias(input: &[f32], from_hz: u32, to_hz: u32) -> Vec<f32> {
-    const TAPS: usize = 31;
+fn low_pass_taps(from_hz: u32, to_hz: u32) -> [f32; LOW_PASS_TAPS] {
+    const TAPS: usize = LOW_PASS_TAPS;
     let cutoff = 0.45 * to_hz as f64 / from_hz as f64; // cycles per input sample
     let mid = (TAPS / 2) as f64;
     let mut taps = [0f32; TAPS];
@@ -68,6 +133,12 @@ fn anti_alias(input: &[f32], from_hz: u32, to_hz: u32) -> Vec<f32> {
     for tap in taps.iter_mut() {
         *tap /= sum as f32;
     }
+    taps
+}
+
+fn anti_alias(input: &[f32], from_hz: u32, to_hz: u32) -> Vec<f32> {
+    const TAPS: usize = LOW_PASS_TAPS;
+    let taps = low_pass_taps(from_hz, to_hz);
     let half = TAPS / 2;
     let last = input.len() - 1;
     (0..input.len())
@@ -113,6 +184,26 @@ pub fn apply_gain(samples: &mut [f32], linear_gain: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stream_in_blocks_converts_like_the_stream_in_one_piece() {
+        let tone: Vec<f32> = (0..4800)
+            .map(|i| (2.0 * std::f32::consts::PI * 1000.0 * i as f32 / 48_000.0).sin())
+            .collect();
+        let whole = Resampler::new(48_000, 16_000).process(&tone);
+        let mut r = Resampler::new(48_000, 16_000);
+        let mut parts = Vec::new();
+        for block in [&tone[..241], &tone[241..1000], &tone[1000..1007], &tone[1007..]] {
+            parts.extend(r.process(block));
+        }
+        assert_eq!(whole.len(), 1600);
+        assert_eq!(parts.len(), whole.len());
+        assert!(whole.iter().zip(&parts).all(|(a, b)| (a - b).abs() < 1e-5));
+        // And it is the tone, a third as many samples a second (behind
+        // the filter's 15 samples of delay).
+        let (i, t) = (800, (800.0 * 3.0 - 15.0) / 48_000.0);
+        assert!((whole[i] - (2.0 * std::f32::consts::PI * 1000.0 * t).sin()).abs() < 0.02);
+    }
 
     #[test]
     fn downmix_averages_channels() {

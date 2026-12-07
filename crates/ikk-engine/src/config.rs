@@ -3,8 +3,11 @@
 use std::time::Duration;
 
 use ikk_audio::vad::VadMode;
-use ikk_audio::{CaptureConfig, IosSessionMode};
-use ikk_settings::{IosSessionMode as SettingsIosMode, Settings, TransferMode as SettingsTransfer};
+use ikk_audio::{CaptureConfig, IosSessionMode, WindowsSignalMode};
+use ikk_settings::{
+    IosSessionMode as SettingsIosMode, Settings, TransferMode as SettingsTransfer,
+    WindowsSignalMode as SettingsWindowsMode,
+};
 use ikk_stt::{SessionConfig, TransferMode};
 use ikk_text::TextConfig;
 
@@ -144,6 +147,11 @@ pub fn start_config(settings: &Settings) -> StartConfig {
             SettingsIosMode::Measurement => IosSessionMode::Measurement,
             SettingsIosMode::Default => IosSessionMode::Default,
             SettingsIosMode::VoiceChat => IosSessionMode::VoiceChat,
+        },
+        windows_mode: match settings.microphone.windows_signal {
+            SettingsWindowsMode::Speech => WindowsSignalMode::Speech,
+            SettingsWindowsMode::Device => WindowsSignalMode::Device,
+            SettingsWindowsMode::Raw => WindowsSignalMode::Raw,
         },
         // The engine raises this for providers that want full bandwidth.
         sample_rate_hz: ikk_audio::PIPELINE_SAMPLE_RATE_HZ,

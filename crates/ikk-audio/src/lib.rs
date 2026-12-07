@@ -12,6 +12,7 @@ pub mod file_source;
 pub mod listen;
 pub mod mmcss;
 pub mod vad;
+mod wasapi_mode;
 pub mod wav;
 
 use std::time::Duration;
@@ -79,6 +80,20 @@ pub enum IosSessionMode {
     VoiceChat,
 }
 
+/// How Windows prepares the microphone signal (ignored elsewhere).
+/// `Speech`: the processing Windows provides for speech recognition.
+/// `Device`: what the device's driver does by default, often made for
+/// calls (loud gain, a gate that cuts quiet sound to silence). `Raw`: no
+/// processing. A device that refuses a mode is opened as `Device`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowsSignalMode {
+    #[default]
+    Speech,
+    Device,
+    Raw,
+}
+
 /// Capture stage configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CaptureConfig {
@@ -92,6 +107,8 @@ pub struct CaptureConfig {
     #[serde(default)]
     pub extra: serde_json::Map<String, serde_json::Value>,
     pub ios_mode: IosSessionMode,
+    #[serde(default)]
+    pub windows_mode: WindowsSignalMode,
     /// Rate the frames leave the capture at. The pipeline's 16 kHz unless
     /// a provider wants the microphone's full bandwidth (48 kHz).
     #[serde(default = "pipeline_rate")]
@@ -110,6 +127,7 @@ impl Default for CaptureConfig {
             agc: false,
             extra: serde_json::Map::new(),
             ios_mode: IosSessionMode::Default,
+            windows_mode: WindowsSignalMode::default(),
             sample_rate_hz: PIPELINE_SAMPLE_RATE_HZ,
         }
     }

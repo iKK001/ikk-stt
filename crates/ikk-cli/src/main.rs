@@ -61,6 +61,10 @@ enum Cmd {
         preamp_db: f32,
         #[arg(long, default_value = "ikk-record.wav")]
         out: PathBuf,
+        /// Windows: the signal mode the microphone is opened with
+        /// (speech | device | raw).
+        #[arg(long, default_value = "speech")]
+        signal: String,
     },
     /// Training mode: say a word a few times; what the recogniser hears for
     /// it is stored as its heard forms in the settings file, and from then
@@ -563,12 +567,18 @@ async fn main() -> anyhow::Result<()> {
             agc,
             preamp_db,
             out,
+            signal,
         } => {
             let cfg = CaptureConfig {
                 device_id: mic,
                 preamp_gain_db: preamp_db,
                 agc,
                 extra: stage_values(&stages)?,
+                windows_mode: match signal.as_str() {
+                    "device" => ikk_audio::WindowsSignalMode::Device,
+                    "raw" => ikk_audio::WindowsSignalMode::Raw,
+                    _ => ikk_audio::WindowsSignalMode::Speech,
+                },
                 ..Default::default()
             };
             let frames = capture_for(seconds, &cfg, true).await?;

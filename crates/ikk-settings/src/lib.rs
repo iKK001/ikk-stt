@@ -486,6 +486,20 @@ fn default_true() -> bool {
 
 // --------------------------------------------------------------- microphone
 
+/// How Windows prepares the microphone signal; ignored on other
+/// platforms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowsSignalMode {
+    /// The processing Windows provides for speech recognition.
+    #[default]
+    Speech,
+    /// What the device's driver does by default (often made for calls).
+    Device,
+    /// No processing.
+    Raw,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct MicrophoneSettings {
     /// Backend device id; `None` = system default. On Windows this is the
@@ -494,6 +508,9 @@ pub struct MicrophoneSettings {
     pub device_id: Option<String>,
     /// Human-readable name shown in the picker; refreshed on each listing.
     pub device_label: Option<String>,
+    /// Windows: the signal mode the microphone is opened with.
+    #[serde(default)]
+    pub windows_signal: WindowsSignalMode,
 }
 
 // ----------------------------------------------------------------- defaults

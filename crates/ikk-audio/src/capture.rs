@@ -16,7 +16,7 @@ use cpal::{DeviceId, SampleFormat, StreamConfig};
 use tracing::{error, info, warn};
 
 use crate::chain::{CaptureChain, ChainConfig};
-use crate::dsp::{downmix_mono, resample_linear, rms, rms_to_dbfs};
+use crate::dsp::{downmix_mono, rms, rms_to_dbfs, Resampler};
 use crate::mmcss::elevate_audio_thread;
 use crate::{AudioError, AudioFrame, Capture, CaptureConfig, InputDevice};
 
@@ -107,10 +107,27 @@ fn resolve_device(host: &cpal::Host, requested: Option<&str>) -> Result<cpal::De
     }
 }
 
+/// The open device: `cpal`'s stream, or on Windows the stream opened
+/// with a signal mode.
+enum Stream {
+    Cpal(cpal::Stream),
+    Mode(#[allow(dead_code)] crate::wasapi_mode::ModeStream),
+}
+
+impl Stream {
+    fn play(&self) -> Result<(), AudioError> {
+        match self {
+            Stream::Cpal(s) => s.play().map_err(|e| AudioError::Backend(e.to_string())),
+            // Started when it was opened.
+            Stream::Mode(_) => Ok(()),
+        }
+    }
+}
+
 /// Raw device blocks (already f32, interleaved, device rate) plus the
 /// device format needed to convert them.
 struct OpenStream {
-    stream: cpal::Stream,
+    stream: Stream,
     channels: usize,
     rate_hz: u32,
 }
@@ -121,6 +138,24 @@ fn open_stream(
     tx: &mpsc::Sender<Vec<f32>>,
     device_error: &Arc<AtomicBool>,
 ) -> Result<OpenStream, AudioError> {
+    if cfg.windows_mode != crate::WindowsSignalMode::Device {
+        match crate::wasapi_mode::open(
+            cfg.device_id.as_deref(),
+            cfg.windows_mode,
+            tx.clone(),
+            device_error.clone(),
+        ) {
+            Ok(stream) => {
+                let (channels, rate_hz) = (stream.channels, stream.rate_hz);
+                return Ok(OpenStream {
+                    stream: Stream::Mode(stream),
+                    channels,
+                    rate_hz,
+                });
+            }
+            Err(e) => warn!(%e, mode = ?cfg.windows_mode, "signal mode refused; the device's own mode is used"),
+        }
+    }
     let device = resolve_device(host, cfg.device_id.as_deref())?;
     let supported = device
         .default_input_config()
@@ -185,7 +220,7 @@ fn open_stream(
         other => return Err(AudioError::Backend(format!("unsupported sample format {other:?}"))),
     };
     Ok(OpenStream {
-        stream,
+        stream: Stream::Cpal(stream),
         channels,
         rate_hz,
     })
@@ -283,7 +318,7 @@ fn run_capture(
         }
     };
     if let Err(e) = open.stream.play() {
-        let _ = ready.send(Err(AudioError::Backend(e.to_string())));
+        let _ = ready.send(Err(e));
         return;
     }
     let _ = ready.send(Ok(()));
@@ -302,9 +337,14 @@ fn run_capture(
 
     // Nobody holds the receiving end any more: the capture is over.
     let listener = frame_tx.clone();
+    // One converter for the stream; a new one when the device's rate changes.
+    let mut resampler: Option<(u32, Resampler)> = None;
     let mut consume = |buf: Vec<f32>, open: &OpenStream| {
         let mono = downmix_mono(&buf, open.channels);
-        let res = resample_linear(&mono, open.rate_hz, out_hz);
+        if resampler.as_ref().is_none_or(|(rate, _)| *rate != open.rate_hz) {
+            resampler = Some((open.rate_hz, Resampler::new(open.rate_hz, out_hz)));
+        }
+        let res = resampler.as_mut().map(|(_, r)| r.process(&mono)).unwrap_or_default();
         let processed = chain.process(&res);
         if processed.is_empty() {
             return;
@@ -333,7 +373,7 @@ fn run_capture(
         if device_error.swap(false, Ordering::SeqCst) {
             warn!("capture device error, re-selecting device");
             match open_stream(&host, &cfg, &raw_tx, &device_error).and_then(|o| {
-                o.stream.play().map_err(|e| AudioError::Backend(e.to_string()))?;
+                o.stream.play()?;
                 Ok(o)
             }) {
                 Ok(o) => {
