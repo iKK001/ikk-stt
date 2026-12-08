@@ -35,7 +35,47 @@ Map<String, dynamic>? addedProfile() => null;
 /// A further part of the summary line, or null.
 String? soundSummary(UiStrings t, Map<String, dynamic> sound) => null;
 
-/// Further controls of a personal profile's sound section, below the gain.
+/// A further sentence for the licence section of the privacy page, by
+/// language code.
+const licenceNote = <String, String>{};
+
+/// Whether the program has its own choice of how text is typed; the page
+/// then shows no choice of the kind of speech.
+const soundHasTyping = false;
+
+/// Whether the program's own typing is on and the transfer, the piece
+/// length and the agreed-words settings are not used.
+bool soundOwnsTiming(Map<String, dynamic> sound) => false;
+
+/// Controls of how text is typed, at the top of the card.
+List<Widget> typingControls(
+  BuildContext context, {
+  required UiStrings t,
+  required Map<String, dynamic> sound,
+  required VoidCallback save,
+}) =>
+    const [];
+
+/// Further controls of the rhythm, below the pause.
+List<Widget> piecesControls(
+  BuildContext context, {
+  required UiStrings t,
+  required Map<String, dynamic> sound,
+  required VoidCallback save,
+  required SoundStepper stepper,
+}) =>
+    const [];
+
+/// Further controls of the ventilator card.
+List<Widget> ventilatorControls(
+  BuildContext context, {
+  required UiStrings t,
+  required Map<String, dynamic> sound,
+  required VoidCallback save,
+}) =>
+    const [];
+
+/// Further controls of a personal profile's sound, below the gain.
 List<Widget> soundControls(
   BuildContext context, {
   required UiStrings t,

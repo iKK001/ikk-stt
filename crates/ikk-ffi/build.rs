@@ -37,8 +37,21 @@ fn main() {
     println!("cargo:rerun-if-changed=../../Cargo.toml");
     println!("cargo:rerun-if-changed=../../.git/HEAD");
     println!("cargo:rerun-if-changed=../../.git/refs");
-    println!("cargo:rerun-if-changed=../../LICENSE");
-    println!("cargo:rerun-if-changed=../../NOTICE");
+    // The licence and the notice the program shows: the files at the
+    // repository root, or the files a build names in IKK_LICENSE_FILE and
+    // IKK_NOTICE_FILE.
+    for (var, file, out) in [
+        ("IKK_LICENSE_FILE", "LICENSE", "IKK_LICENSE_PATH"),
+        ("IKK_NOTICE_FILE", "NOTICE", "IKK_NOTICE_PATH"),
+    ] {
+        let path = std::env::var(var)
+            .ok()
+            .filter(|p| !p.trim().is_empty())
+            .unwrap_or_else(|| format!("{}/../../{file}", env!("CARGO_MANIFEST_DIR")));
+        println!("cargo:rustc-env={out}={path}");
+        println!("cargo:rerun-if-changed={path}");
+        println!("cargo:rerun-if-env-changed={var}");
+    }
     println!("cargo:rerun-if-changed=../../THIRD_PARTY.md");
 }
 

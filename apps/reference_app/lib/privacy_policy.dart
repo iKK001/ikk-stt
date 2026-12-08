@@ -1,5 +1,12 @@
 import 'package:flutter/material.dart';
 
+import 'sound_extras.dart';
+
+/// The licence of the program, by name and where its source is.
+const licenceName = 'GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)';
+const licenceUrl = 'https://github.com/iKK001/ikk-stt';
+const licenceSource = 'Source code: $licenceUrl';
+
 /// The privacy policy and terms of use behind the Impressum: what stays
 /// on the device, what goes to which service and only with consent, and
 /// where the developer's responsibility ends. The developer's name stands
@@ -49,6 +56,14 @@ class PrivacyPolicyScreen extends StatelessWidget {
 typedef _Sections = List<(String, List<String>)>;
 
 _Sections _english(String app, String contact) => [
+      (
+        'Licence',
+        [
+          '$app is free software under the GNU Affero General Public License, version 3 or any later version (AGPL-3.0-or-later). Its source code is public: $licenceUrl. Everyone may use, study, share and change it under the terms of that licence; it comes without any warranty.',
+          if (licenceNote['en'] != null) licenceNote['en']!,
+          'The full text of the licence and the notices of the built-in components are under "Licences" in the Impressum.',
+        ]
+      ),
       (
         'In short',
         [
@@ -114,6 +129,14 @@ _Sections _english(String app, String contact) => [
     ];
 
 _Sections _german(String app, String contact) => [
+      (
+        'Lizenz',
+        [
+          '$app ist freie Software unter der GNU Affero General Public License, Version 3 oder jeder späteren Version (AGPL-3.0-or-later). Der Quelltext ist öffentlich: $licenceUrl. Jede und jeder darf das Programm zu den Bedingungen dieser Lizenz nutzen, untersuchen, weitergeben und verändern; es kommt ohne jede Gewährleistung.',
+          if (licenceNote['de'] != null) licenceNote['de']!,
+          'Der vollständige Lizenztext und die Hinweise der eingebauten Bestandteile stehen im Impressum unter «Lizenzen».',
+        ]
+      ),
       (
         'Kurz gesagt',
         [

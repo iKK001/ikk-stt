@@ -12,6 +12,7 @@ import 'dart:io';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ikk_core_flutter/ikk_core_flutter.dart';
@@ -161,7 +162,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Profiles get _profiles => Profiles(_settings);
   /// 0 profiles, 1 general.
   int _tab = 0;
-  static const _wizardSteps = 7;
+  static const _wizardSteps = 6;
   /// Open wizard: step index, the profile it edits, whether it was just
   /// created (cancel deletes it) and which profile was active before.
   int? _wizardStep;
@@ -1589,8 +1590,8 @@ class _HomeScreenState extends State<HomeScreen> {
         actions: [IconButton(icon: const Icon(Icons.info_outline), tooltip: _t['about'], onPressed: () => _showAbout(context))],
       ),
       body: switch (_tab) {
-        0 => _profilePage(showChips: true),
-        _ => _generalPage(),
+        0 => _CopyArea(child: _profilePage(showChips: true)),
+        _ => _CopyArea(child: _generalPage()),
       },
       floatingActionButton: _floatingSupported ? null : _micFab(),
       bottomNavigationBar: NavigationBar(
@@ -1700,8 +1701,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 Expanded(
                   child: switch (_tab) {
-                    0 => _profilePage(showChips: false),
-                    _ => _generalPage(),
+                    0 => _CopyArea(child: _profilePage(showChips: false)),
+                    _ => _CopyArea(child: _generalPage()),
                   },
                 ),
               ],
@@ -1934,15 +1935,13 @@ class _HomeScreenState extends State<HomeScreen> {
         const SizedBox(height: 16),
         _correctionSection(),
         const SizedBox(height: 16),
-        _impairedSection(),
+        _commandsSection(),
         const SizedBox(height: 16),
         _vocabularySection(),
         const SizedBox(height: 16),
+        _impairedSection(),
+        const SizedBox(height: 16),
         _ventilatorSection(),
-        const SizedBox(height: 16),
-        _soundSection(),
-        const SizedBox(height: 16),
-        _commandsSection(),
         const SizedBox(height: 16),
         _statusStrip(),
         // Last on the page, a second way next to the bin in the header.
@@ -2067,7 +2066,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// What the next session runs with, what it costs, and what is going on
+  /// What the dictation costs and what is going on
   /// right now (state, level, errors, the fallback window's text).
   Widget _statusStrip() {
     return Card(
@@ -2076,19 +2075,6 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Expanded(child: Text(_activeSummary(), style: Theme.of(context).textTheme.bodySmall)),
-              // Everything a maker needs to know about this setup, as
-              // text for an e-mail or an issue. No keys, no dictated text.
-              IconButton(
-                icon: const Icon(Icons.copy),
-                tooltip: _t['copySettings'],
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: _settingsReport()));
-                  _snack(_t['settingsCopied']);
-                },
-              ),
-            ]),
             if (_recordedMs > 0)
               Text(
                 _t.fmt('usageLine', {
@@ -2433,7 +2419,7 @@ class _HomeScreenState extends State<HomeScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) => setState(() => _wizardStep = null));
       return const Scaffold(body: SizedBox.shrink());
     }
-    final titles = ['stepProfile', 'stepProvider', 'stepLanguage', 'stepCorrection', 'stepImpaired', 'stepSound', 'stepCommands'];
+    final titles = ['stepProfile', 'stepProvider', 'stepLanguage', 'stepCorrection', 'stepCommands', 'stepImpaired'];
     final body = switch (step) {
       0 => _identityStep(p),
       1 => _providerSection(),
@@ -2442,15 +2428,19 @@ class _HomeScreenState extends State<HomeScreen> {
       4 => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _impairedSection(),
+            _commandsSection(),
             const SizedBox(height: 16),
             _vocabularySection(),
+          ],
+        ),
+      _ => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _impairedSection(),
             const SizedBox(height: 16),
             _ventilatorSection(),
           ],
         ),
-      5 => _soundSection(),
-      _ => _commandsSection(),
     };
     final last = step == _wizardSteps - 1;
     return PopScope(
@@ -2472,7 +2462,7 @@ class _HomeScreenState extends State<HomeScreen> {
         body: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
-            child: ListView(
+            child: _CopyArea(child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
                 LinearProgressIndicator(value: (step + 1) / _wizardSteps),
@@ -2483,7 +2473,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(height: 16),
                 body,
               ],
-            ),
+            )),
           ),
         ),
         bottomNavigationBar: SafeArea(
@@ -2633,7 +2623,8 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Store what the recogniser heard for [word] (nothing when it heard
   /// the word itself), with the speech service that heard it: a form is
   /// used only with its own service.
-  void _learn(String word, String heard) {
+  void _learn(String word, String heard, {String? provider}) {
+    final service = provider ?? _provider;
     final words = _training()['words'] as List;
     var entry = words.cast<Map<String, dynamic>>().where((e) => _normWord(e['word'] as String) == _normWord(word)).firstOrNull;
     if (entry == null) {
@@ -2645,26 +2636,35 @@ class _HomeScreenState extends State<HomeScreen> {
     final forms = (entry['heard'] ??= <dynamic>[]) as List;
     final same = forms
         .cast<Map<String, dynamic>>()
-        .where((f) => (f['provider'] ?? '') == _provider && _normWord(f['text'] as String) == _normWord(h))
+        .where((f) => (f['provider'] ?? '') == service && _normWord(f['text'] as String) == _normWord(h))
         .firstOrNull;
     if (same != null) {
       same['count'] = ((same['count'] as num?) ?? 0) + 1;
     } else {
-      forms.add(<String, dynamic>{'text': h, 'count': 1, 'provider': _provider});
+      forms.add(<String, dynamic>{'text': h, 'count': 1, 'provider': service});
     }
   }
 
   /// Say [word] [takes] times; each take goes to the recogniser without
   /// hints and the answers become the word's heard forms.
-  Future<void> _trainWord(String word, {int takes = 5}) async {
+  Future<void> _trainWord(String word, {int takes = 5, String? provider}) async {
     if (word.isEmpty) return;
+    // The service the word is said to: the one in use, or another one
+    // chosen on the page of the words (with its own key).
+    final service = provider == null || provider.isEmpty ? _provider : provider;
     String key = '';
     try {
-      key = await _secure.read(key: 'api_key:$_provider') ?? '';
+      key = await _secure.read(key: 'api_key:$service') ?? '';
     } catch (_) {}
     if (key.isEmpty) {
-      _snack(_t.noKey(_provider));
+      _snack(_t.noKey(service));
       return;
+    }
+    var settingsJson = jsonEncode(_settings);
+    if (service != _provider) {
+      final other = jsonDecode(settingsJson) as Map<String, dynamic>;
+      (other['providers'] as Map<String, dynamic>)['active'] = service;
+      settingsJson = jsonEncode(other);
     }
     final denied = await ensureMicPermission();
     if (denied != null) {
@@ -2715,10 +2715,10 @@ class _HomeScreenState extends State<HomeScreen> {
       while (!cancelled && n <= takes) {
         await show(_t.fmt('sayWordTake', {'w': word, 'n': n, 't': takes}), _StepKind.listening);
         try {
-          final heard = await trainingTake(settingsJson: jsonEncode(_settings), credential: key, timeoutSecs: 10);
+          final heard = await trainingTake(settingsJson: settingsJson, credential: key, timeoutSecs: 10);
           if (cancelled) break;
           heardAll.add(heard);
-          _learn(word, heard);
+          _learn(word, heard, provider: service);
           await show(heard.isEmpty ? _t['heardNothing'] : _t.fmt('heardTake', {'s': heard, 'n': n, 't': takes}), _StepKind.ok, 1400);
           n++;
         } catch (e) {
@@ -2963,11 +2963,34 @@ class _HomeScreenState extends State<HomeScreen> {
               for (final e in words)
                 for (final f in formsOf(e)) (f['provider'] ?? '') as String,
             };
+            // Every service the app has, then services of earlier builds
+            // that still hold forms, then the forms without a service.
             final services = [
-              _provider,
-              ...withForms.where((p) => p.isNotEmpty && p != _provider).toList()..sort(),
+              ..._providers,
+              if (!_providers.contains(_provider)) _provider,
+              ...withForms.where((p) => p.isNotEmpty && p != _provider && !_providers.contains(p)).toList()..sort(),
               if (withForms.contains('')) '',
             ];
+            // The heard forms of the shown service, of every word, also
+            // under [target] (one service, or null for all of them).
+            void copyForms(String? target) {
+              final to = [for (final s in services) if (s.isNotEmpty && s != shown && (target == null || s == target)) s];
+              var n = 0;
+              for (final e in words) {
+                final forms = (e['heard'] ??= <dynamic>[]) as List;
+                final from = formsOf(e).where((f) => (f['provider'] ?? '') == shown).toList();
+                for (final f in from) {
+                  for (final s in to) {
+                    final there = formsOf(e).any((g) => (g['provider'] ?? '') == s && _normWord(g['text'] as String) == _normWord(f['text'] as String));
+                    if (there) continue;
+                    forms.add(<String, dynamic>{'text': f['text'], 'count': f['count'] ?? 1, 'provider': s});
+                    n++;
+                  }
+                }
+              }
+              _snack(_t.fmt('formsCopied', {'n': n, 'p': target == null ? _t['copyFormsAll'] : _providerName(target)}));
+            }
+
             if (!services.contains(shown)) shown = _provider;
             // In the order of the alphabet, and only what the search finds.
             final wanted = search.text.trim().toLowerCase();
@@ -3000,9 +3023,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             onChanged: (_) => setPage(() {}),
                           ),
                         ),
-                        // Nothing was said yet: no services to choose from.
-                        if (withForms.isNotEmpty)
-                          Padding(
+                        Padding(
                             padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -3012,14 +3033,41 @@ class _HomeScreenState extends State<HomeScreen> {
                                   runSpacing: 4,
                                   children: [
                                     for (final s in services)
-                                      ChoiceChip(
-                                        visualDensity: VisualDensity.compact,
-                                        label: Text(s.isEmpty
-                                            ? _t['formsEarlier']
-                                            : (s == _provider ? _t.fmt('serviceInUse', {'p': _providerName(s)}) : _providerName(s))),
-                                        selected: s == shown,
-                                        onSelected: (_) => setPage(() => shown = s),
+                                      // The line below marks the service in use.
+                                      Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          ChoiceChip(
+                                            visualDensity: VisualDensity.compact,
+                                            label: Text(s.isEmpty ? _t['formsEarlier'] : _providerName(s)),
+                                            selected: s == shown,
+                                            onSelected: (_) => setPage(() => shown = s),
+                                          ),
+                                          Container(
+                                            height: 3,
+                                            width: 28,
+                                            decoration: BoxDecoration(
+                                              color: s == _provider ? scheme.primary : Colors.transparent,
+                                              borderRadius: BorderRadius.circular(2),
+                                            ),
+                                          ),
+                                        ],
                                       ),
+                                    PopupMenuButton<String>(
+                                      tooltip: _t['copyForms'],
+                                      enabled: withForms.contains(shown),
+                                      icon: const Icon(Icons.copy_all),
+                                      onSelected: (to) {
+                                        copyForms(to.isEmpty ? null : to);
+                                        changed();
+                                      },
+                                      itemBuilder: (_) => [
+                                        PopupMenuItem(enabled: false, child: Text(_t['copyForms'])),
+                                        for (final s in services)
+                                          if (s.isNotEmpty && s != shown) PopupMenuItem(value: s, child: Text(_providerName(s))),
+                                        PopupMenuItem(value: '', child: Text(_t['copyFormsAll'])),
+                                      ],
+                                    ),
                                   ],
                                 ),
                                 const SizedBox(height: 4),
@@ -3062,9 +3110,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                       color: heard.isEmpty ? scheme.onSurfaceVariant : scheme.primary,
                                     ),
                                     tooltip: _t[heard.isEmpty ? 'untrainedTip' : 'trainedTip'],
-                                    onPressed: hasKey && _state != 'Listening'
+                                    onPressed: (hasKey || (shown.isNotEmpty && shown != _provider)) && _state != 'Listening'
                                         ? () async {
-                                            await _trainWord(e['word'] as String);
+                                            await _trainWord(e['word'] as String, provider: shown);
                                             setPage(() {});
                                           }
                                         : null,
@@ -3614,6 +3662,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final opts = _providerOpts;
     final batch = (opts['transfer'] ?? 'Batch') == 'Batch';
     final plain = _profiles.activeIsDefault;
+    final ownsTiming = soundOwnsTiming(sound);
+    final note = soundNote(_t, isDefault: false);
     final batchSwitch = SwitchListTile(
       contentPadding: EdgeInsets.zero,
       title: Text(_t['batchUpload']),
@@ -3644,12 +3694,14 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(_t['voiceKind'], style: Theme.of(context).textTheme.titleMedium),
+              Text(_t['stepImpaired'], style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 4),
               Text(_t['defaultPlainNote'], style: Theme.of(context).textTheme.bodySmall),
               const SizedBox(height: 4),
               batchSwitch,
               pauseStepper,
+              const SizedBox(height: 4),
+              Text(soundNote(_t, isDefault: true) ?? '${_t['agc']}: ${_t['on']}', style: Theme.of(context).textTheme.bodySmall),
             ],
           ),
         ),
@@ -3663,8 +3715,12 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(_t['voiceKind'], style: Theme.of(context).textTheme.titleMedium),
+            Text(_t['stepImpaired'], style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
+            ...typingControls(context, t: _t, sound: sound, save: _saveSettings),
+            // The kind of speech is chosen with the typing chips where the
+            // program has them.
+            if (!soundHasTyping) ...[
             SegmentedButton<bool>(
               segments: [
                 ButtonSegment(value: false, label: Text(_t['clearSpeech']), icon: const Icon(Icons.record_voice_over_outlined)),
@@ -3680,8 +3736,13 @@ class _HomeScreenState extends State<HomeScreen> {
             Text(_t[impaired ? 'impairedOn' : 'impairedOff'], style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(height: 4),
             Text(_t['presetNote'], style: Theme.of(context).textTheme.bodySmall),
-            batchSwitch,
+            ],
             pauseStepper,
+            ...piecesControls(context, t: _t, sound: sound, save: _saveSettings, stepper: _stepper),
+            // Transfer, piece length and the speech tricks: not used, and
+            // not shown, while the program's own typing is on.
+            if (!ownsTiming) ...[
+            batchSwitch,
             _stepper(
               label: _t['chunkLength'],
               value: (vad['chunk_interval_ms'] as num) / 1000,
@@ -3763,6 +3824,30 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ],
             ),
+            ],
+            const Divider(height: 24),
+            Text(_t['stepSound'], style: Theme.of(context).textTheme.titleSmall),
+            if (note != null) Text(note, style: Theme.of(context).textTheme.bodySmall),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(_t['agc']),
+              subtitle: Text(_t['agcBody']),
+              value: sound['agc'] as bool? ?? true,
+              onChanged: (b) {
+                sound['agc'] = b;
+                _saveSettings();
+              },
+            ),
+            _stepper(
+              label: _t['preamp'],
+              value: sound['preamp_gain_db'] as num,
+              min: 0,
+              max: 24,
+              step: 1,
+              unit: 'dB',
+              onChanged: (v) => sound['preamp_gain_db'] = v.toDouble(),
+            ),
+            ...soundControls(context, t: _t, sound: sound, save: _saveSettings, stepper: _stepper),
           ],
         ),
       ),
@@ -3829,62 +3914,7 @@ class _HomeScreenState extends State<HomeScreen> {
               onOff('ventShorten', 'ventShortenBody', 'shorten_pauses'),
               onOff('ventJoin', 'ventJoinBody', 'join_words'),
             ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// What is done to the sound before it leaves the device: the gain,
-  /// and below it whatever sound_extras.dart adds. The Default profile
-  /// has automatic gain and nothing to choose.
-  Widget _soundSection() {
-    final sound = _settings['sound'] as Map<String, dynamic>;
-    final isDefault = _profiles.activeIsDefault;
-    final note = soundNote(_t, isDefault: isDefault);
-    if (isDefault) {
-      return Card(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(_t['stepSound'], style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 4),
-              Text(note ?? '${_t['agc']}: ${_t['on']}', style: Theme.of(context).textTheme.bodySmall),
-            ],
-          ),
-        ),
-      );
-    }
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(_t['stepSound'], style: Theme.of(context).textTheme.titleMedium),
-            if (note != null) Text(note, style: Theme.of(context).textTheme.bodySmall),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(_t['agc']),
-              subtitle: Text(_t['agcBody']),
-              value: sound['agc'] as bool? ?? true,
-              onChanged: (b) {
-                sound['agc'] = b;
-                _saveSettings();
-              },
-            ),
-            _stepper(
-              label: _t['preamp'],
-              value: sound['preamp_gain_db'] as num,
-              min: 0,
-              max: 24,
-              step: 1,
-              unit: 'dB',
-              onChanged: (v) => sound['preamp_gain_db'] = v.toDouble(),
-            ),
-            ...soundControls(context, t: _t, sound: sound, save: _saveSettings, stepper: _stepper),
+            ...ventilatorControls(context, t: _t, sound: sound, save: _saveSettings),
           ],
         ),
       ),
@@ -4240,7 +4270,12 @@ class LicensesScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // The short notice first, the full licence text below it.
+            // The licence by its name first, then the short notice, the
+            // full licence text below it.
+            SelectableText(licenceName, style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 4),
+            SelectableText(licenceSource),
+            const SizedBox(height: 12),
             SelectableText(noticeText()),
             const Divider(height: 32),
             SelectableText(licenseText()),
@@ -4282,4 +4317,27 @@ class _VoiceStep {
         _StepKind.retry => Colors.orange.shade800,
         _StepKind.info => c.onSurfaceVariant,
       };
+}
+
+/// Text of a page that can be marked and copied. A click or tap anywhere
+/// on the page takes the marking away again (a new one starts by dragging
+/// or, on a phone, by a long press).
+class _CopyArea extends StatefulWidget {
+  const _CopyArea({required this.child});
+  final Widget child;
+  @override
+  State<_CopyArea> createState() => _CopyAreaState();
+}
+
+class _CopyAreaState extends State<_CopyArea> {
+  final _area = GlobalKey<SelectionAreaState>();
+  @override
+  Widget build(BuildContext context) => Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (e) {
+          // The secondary button opens the menu with "Copy": the marking stays.
+          if (e.buttons == kPrimaryButton) _area.currentState?.selectableRegion.clearSelection();
+        },
+        child: SelectionArea(key: _area, child: widget.child),
+      );
 }
