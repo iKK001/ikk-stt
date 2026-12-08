@@ -4028,6 +4028,27 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: FilledButton(onPressed: _saveReplayPath, child: Text(_t['useFile'])),
               ),
             ],
+            // How the system prepares the microphone's signal, where the
+            // system lets a program choose.
+            if (Platform.isWindows && !replaying) ...[
+              const SizedBox(height: 8),
+              Text(_t['micSignalTitle'], style: Theme.of(context).textTheme.bodySmall),
+              DropdownButton<String>(
+                value: const {'speech', 'device', 'raw'}.contains(mic['windows_signal']) ? mic['windows_signal'] as String : 'speech',
+                isExpanded: true,
+                items: [
+                  DropdownMenuItem(value: 'speech', child: Text(_t['micSignalSpeech'])),
+                  DropdownMenuItem(value: 'device', child: Text(_t['micSignalDevice'])),
+                  DropdownMenuItem(value: 'raw', child: Text(_t['micSignalRaw'])),
+                ],
+                onChanged: (mode) {
+                  if (mode == null) return;
+                  mic['windows_signal'] = mode;
+                  _saveSettings();
+                },
+              ),
+              Text(_t['micSignalHint'], style: Theme.of(context).textTheme.bodySmall),
+            ],
           ],
         ),
       ),
