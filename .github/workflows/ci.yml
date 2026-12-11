@@ -39,6 +39,31 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # The Flutter setup unpacks the SDK with `unzip`. The runner image
+      # of 7 December 2026 has none in its bash any more: where it is
+      # missing, one is made from Windows' own tar, which unpacks zip files.
+      - name: unzip for the Flutter setup
+        shell: bash
+        run: |
+          if command -v unzip >/dev/null; then exit 0; fi
+          mkdir -p "$RUNNER_TEMP/bin"
+          cat > "$RUNNER_TEMP/bin/unzip" <<'SCRIPT'
+          #!/usr/bin/env bash
+          # unzip [-q] [-o] ARCHIVE -d FOLDER, with tar
+          to=.
+          while [ $# -gt 0 ]; do
+            case "$1" in
+              -q|-o) ;;
+              -d) shift; to="$1" ;;
+              *) archive="$1" ;;
+            esac
+            shift
+          done
+          mkdir -p "$to"
+          exec "${SYSTEMROOT:-C:/Windows}/System32/tar.exe" -xf "$archive" -C "$to"
+          SCRIPT
+          chmod +x "$RUNNER_TEMP/bin/unzip"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
