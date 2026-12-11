@@ -80,9 +80,10 @@ class _HomeScreenState extends State<HomeScreen> {
   // One file per profile ("trained with the profile's voice"); the Default
   // profile keeps the file name of earlier versions.
   late String _voiceDir;
-  String get _voiceFile => _profiles.activeIsDefault
+  String get _voiceFile => _voiceFileOf(_profiles.activeId);
+  String _voiceFileOf(String id) => id == kDefaultProfileId
       ? '$_voiceDir${Platform.pathSeparator}voice_commands.bin'
-      : '$_voiceDir${Platform.pathSeparator}voice_commands_${_profiles.activeId}.bin';
+      : '$_voiceDir${Platform.pathSeparator}voice_commands_$id.bin';
   late String _uiPath;
   Map<String, dynamic> _settings = {};
   List<String> _providers = [];
@@ -220,7 +221,21 @@ class _HomeScreenState extends State<HomeScreen> {
       final old = Directory('$dir${Platform.pathSeparator}history');
       if (await old.exists()) await old.delete(recursive: true);
     } catch (_) {}
+    // The very first start: no settings yet.
+    final fresh = !await File(_settingsPath).exists();
     _settings = jsonDecode(await settingsLoad(path: _settingsPath)) as Map<String, dynamic>;
+    // Out of the box the dictation language is the device's language,
+    // where the list has it; every other language is detected by the
+    // speech service ("Auto").
+    if (fresh) {
+      (_settings['providers'] as Map<String, dynamic>)['language'] = switch (Platform.localeName.toLowerCase().split(RegExp('[_.-]')).first) {
+        'de' || 'gsw' => 'deu',
+        'en' => 'eng',
+        'fr' => 'fra',
+        'it' => 'ita',
+        _ => '',
+      };
+    }
     // First start after the update: the profile list is built from the
     // settings as they are (see Profiles.ensure).
     final hadProfiles = _profiles.byId(kDefaultProfileId) != null;
@@ -230,7 +245,22 @@ class _HomeScreenState extends State<HomeScreen> {
       impairedTitle: _t['impairedProfileTitle'],
     );
     final added = _profiles.ensureAdded(addedProfile());
-    if (!hadProfiles || added) {
+    // The speech service the program gives the Default profile: set once
+    // (the mark is kept with the profile), so a later choice of the
+    // person stays. The other profiles keep their service.
+    var serviceSet = false;
+    final def = _profiles.byId(kDefaultProfileId);
+    final defSound = def?['sound'] as Map<String, dynamic>?;
+    if (defaultProfileProvider != null && def != null && defSound != null && defSound['default_provider_set'] != defaultProfileProvider) {
+      (def['providers'] as Map<String, dynamic>)['active'] = defaultProfileProvider;
+      defSound['default_provider_set'] = defaultProfileProvider;
+      if (_profiles.activeIsDefault) {
+        (_settings['providers'] as Map<String, dynamic>)['active'] = defaultProfileProvider;
+        (_settings['sound'] as Map<String, dynamic>)['default_provider_set'] = defaultProfileProvider;
+      }
+      serviceSet = true;
+    }
+    if (!hadProfiles || added || serviceSet) {
       try {
         await settingsSave(path: _settingsPath, json: jsonEncode(_settings));
       } catch (_) {}
@@ -1801,6 +1831,19 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _exportProfile(Map<String, dynamic> p) async {
     final title = (p['title'] as String? ?? '').trim();
     final data = _profiles.exported(p['id'] as String, app: appName, build: about().buildNumber);
+    // Everything that belongs to the profile goes along: its recorded
+    // start and stop commands (the matcher's values, no sound) and the
+    // spoken signs of this device (general, but needed to dictate as
+    // before). No key.
+    try {
+      final voice = File(_voiceFileOf(p['id'] as String));
+      if (await voice.exists()) {
+        final plain = jsonDecode(await sealedLoad(path: voice.path, keyHex: await _voiceKey()) ?? 'null');
+        if (plain is Map<String, dynamic> && plain['model'] != null) data['voice_commands'] = plain;
+      }
+    } catch (_) {}
+    final signs = (_settings['app'] as Map<String, dynamic>?)?['signs'];
+    if (signs is Map && signs.isNotEmpty) data['spoken_signs'] = deepCopy(signs.cast<String, dynamic>());
     final bytes = Uint8List.fromList(utf8.encode(const JsonEncoder.withIndent('  ').convert(data)));
     // Only what every file system takes in a file name.
     // Spaces become underscores: "Anna_Muster_profile.json".
@@ -1863,6 +1906,32 @@ class _HomeScreenState extends State<HomeScreen> {
     final p = _profiles.imported(data, fallbackTitle: _t['newProfile'], providers: _providers);
     if (p == null) return _snack(_t['importNotProfile']);
     final id = p['id'] as String;
+    // The spoken signs of the file join this device's: a word this device
+    // already has a rule for keeps it.
+    final app = (_settings['app'] ??= <String, dynamic>{}) as Map<String, dynamic>;
+    final signsBefore = app['signs'] == null ? null : jsonEncode(app['signs']);
+    final fileSigns = data is Map<String, dynamic> ? data['spoken_signs'] : null;
+    if (fileSigns is Map) {
+      final mine = (app['signs'] ??= <String, dynamic>{}) as Map<String, dynamic>;
+      fileSigns.forEach((lang, list) {
+        if (lang is! String || list is! List) return;
+        final have = (mine[lang] ??= <dynamic>[]) as List;
+        for (final sign in list) {
+          if (sign is! Map || sign['say'] is! String) continue;
+          final say = (sign['say'] as String).trim().toLowerCase();
+          if (say.isEmpty || have.any((h) => h is Map && '${h['say']}'.trim().toLowerCase() == say)) continue;
+          have.add(<String, dynamic>{'say': sign['say'], 'write': sign['write'] is String ? sign['write'] : ''});
+        }
+      });
+    }
+    void signsBack() {
+      if (signsBefore == null) {
+        app.remove('signs');
+      } else {
+        app['signs'] = jsonDecode(signsBefore);
+      }
+    }
+
     try {
       await settingsSave(path: _settingsPath, json: jsonEncode(_settings));
       // As the store wrote them: a file of an earlier build has its word
@@ -1870,7 +1939,16 @@ class _HomeScreenState extends State<HomeScreen> {
       _settings = jsonDecode(await settingsLoad(path: _settingsPath)) as Map<String, dynamic>;
     } catch (_) {
       _profiles.list.removeWhere((q) => q['id'] == id);
+      signsBack();
       return _snack(_t['importNotProfile']);
+    }
+    // The recorded start and stop commands of the file become those of
+    // the new profile, encrypted with this device's key.
+    final fileVoice = data is Map<String, dynamic> ? data['voice_commands'] : null;
+    if (fileVoice is Map<String, dynamic> && fileVoice['model'] is String) {
+      try {
+        await sealedSave(path: _voiceFileOf(id), keyHex: await _voiceKey(), plain: jsonEncode(fileVoice));
+      } catch (_) {}
     }
     if (_listening) _stop();
     _profiles.activate(id);
@@ -2772,6 +2850,9 @@ class _HomeScreenState extends State<HomeScreen> {
         children: [
           for (var i = 0; i < words.length; i++)
             FilterChip(
+              // Chosen words are shown by their colour: a tick would make
+              // the chip wider and move the words behind it.
+              showCheckmark: false,
               label: Text(words[i]),
               selected: from != null && to != null && i >= from && i <= to,
               onSelected: (_) => setState(() {
@@ -3039,6 +3120,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                         children: [
                                           ChoiceChip(
                                             visualDensity: VisualDensity.compact,
+                                            showCheckmark: false,
+                                            avatar: chipTick(s == shown),
                                             label: Text(s.isEmpty ? _t['formsEarlier'] : _providerName(s)),
                                             selected: s == shown,
                                             onSelected: (_) => setPage(() => shown = s),
@@ -3176,6 +3259,7 @@ class _HomeScreenState extends State<HomeScreen> {
               },
             ),
             _keyStatus(),
+            ...providerControls(context, t: _t, provider: _provider, sound: _settings['sound'] as Map<String, dynamic>, save: _saveSettings),
             if (_provider == 'azure')
               TextField(
                 controller: _regionCtl,
@@ -4141,7 +4225,7 @@ class _HomeScreenState extends State<HomeScreen> {
   static const _contactAddress = 'ikk-stt@ideenkaffee.ch';
 
   static String _providerName(String id) =>
-      _providerNames[id] ?? (id.isEmpty ? id : id[0].toUpperCase() + id.substring(1));
+      addedProviderNames[id] ?? _providerNames[id] ?? (id.isEmpty ? id : id[0].toUpperCase() + id.substring(1));
 
   void _showAbout(BuildContext context) {
     final a = about();

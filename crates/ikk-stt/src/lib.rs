@@ -539,6 +539,27 @@ pub struct RoutingPolicy {
     pub fallback: Option<ProviderId>,
 }
 
+/// Makes a provider a program adds to the built-in ones.
+pub type ProviderFactory = fn() -> Box<dyn Provider>;
+
+static ADDED_PROVIDERS: std::sync::Mutex<Vec<ProviderFactory>> = std::sync::Mutex::new(Vec::new());
+
+/// Adds a provider to every registry filled from now on; it stands
+/// before the built-in ones. Call once per provider, at start.
+pub fn add_provider(factory: ProviderFactory) {
+    ADDED_PROVIDERS.lock().unwrap_or_else(|e| e.into_inner()).push(factory);
+}
+
+/// The providers added with [`add_provider`], in the order they were added.
+pub fn added_providers() -> Vec<Box<dyn Provider>> {
+    ADDED_PROVIDERS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .map(|f| f())
+        .collect()
+}
+
 /// Registry of available providers; the engine selects from it.
 #[derive(Default, Clone)]
 pub struct ProviderRegistry {

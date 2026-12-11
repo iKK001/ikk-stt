@@ -21,6 +21,12 @@ pub fn runtime() -> &'static tokio::runtime::Runtime {
     })
 }
 
+/// Links what the program adds to the core (see [`crate::extra`]), once.
+pub fn link_extras() {
+    static ONCE: OnceLock<()> = OnceLock::new();
+    ONCE.get_or_init(crate::extra::register);
+}
+
 /// Idempotent logging setup (RUST_LOG or `info`). With `IKK_LOG_FILE` set
 /// to a file path the lines go into that file (begun anew at each start)
 /// instead of the terminal: for finding a fault on a computer where the
@@ -31,7 +37,7 @@ pub fn runtime() -> &'static tokio::runtime::Runtime {
 pub fn init_logging() {
     static ONCE: OnceLock<()> = OnceLock::new();
     ONCE.get_or_init(|| {
-        crate::extra::register();
+        link_extras();
         let file = std::env::var_os("IKK_LOG_FILE")
             .filter(|p| !p.is_empty())
             .and_then(|p| std::fs::File::create(p).ok());

@@ -35,6 +35,23 @@ Map<String, dynamic>? addedProfile() => null;
 /// A further part of the summary line, or null.
 String? soundSummary(UiStrings t, Map<String, dynamic> sound) => null;
 
+/// A speech service the program gives the Default profile, or null to
+/// leave it as it is.
+const String? defaultProfileProvider = null;
+
+/// Further controls of the speech service card, for the chosen service.
+List<Widget> providerControls(
+  BuildContext context, {
+  required UiStrings t,
+  required String provider,
+  required Map<String, dynamic> sound,
+  required VoidCallback save,
+}) =>
+    const [];
+
+/// Names of speech services the program adds, by id.
+const addedProviderNames = <String, String>{};
+
 /// A further sentence for the licence section of the privacy page, by
 /// language code.
 const licenceNote = <String, String>{};

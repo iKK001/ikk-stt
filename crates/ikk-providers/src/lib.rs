@@ -26,6 +26,10 @@ use ikk_stt::ProviderRegistry;
 
 /// Registers every compiled-in provider.
 pub fn register_all(reg: &mut ProviderRegistry) {
+    // What a program added at start comes first in every list.
+    for p in ikk_stt::added_providers() {
+        reg.register(p);
+    }
     #[cfg(feature = "deepgram")]
     reg.register(Box::new(deepgram::Deepgram));
     #[cfg(feature = "voiceitt")]

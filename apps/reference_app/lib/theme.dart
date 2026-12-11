@@ -15,3 +15,7 @@ ThemeData ikkTheme() {
   );
   return ThemeData(colorScheme: scheme, useMaterial3: true, scaffoldBackgroundColor: appBackground);
 }
+
+/// The tick of a chosen chip in a place that is always there, so a chip
+/// is as wide chosen as not chosen (use with `showCheckmark: false`).
+Widget chipTick(bool chosen) => chosen ? const Icon(Icons.check, size: 18) : const SizedBox(width: 18, height: 18);

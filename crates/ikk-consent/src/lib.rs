@@ -30,7 +30,31 @@ pub struct Recipient {
 }
 
 /// Known cloud recipients with their privacy policies.
+static ADDED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// The privacy page of a speech service a program adds to the built-in
+/// ones. Call at start, beside adding the service.
+pub fn add_recipient(provider_id: &str, privacy_url: &str) {
+    let mut added = ADDED.lock().unwrap_or_else(|e| e.into_inner());
+    added.retain(|(id, _)| id != provider_id);
+    added.push((provider_id.to_string(), privacy_url.to_string()));
+}
+
 pub fn recipient_for(provider_id: &str, display_name: &str) -> Recipient {
+    let added = ADDED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(id, _)| id == provider_id)
+        .map(|(_, url)| url.clone());
+    if let Some(privacy_url) = added {
+        return Recipient {
+            id: provider_id.to_string(),
+            name: display_name.to_string(),
+            uses: vec![Use::Transcription],
+            privacy_url,
+        };
+    }
     let (privacy_url, uses) = match provider_id {
         "deepgram" => ("https://deepgram.com/privacy", vec![Use::Transcription]),
         "voiceitt" => ("https://voiceitt.com/legal/privacy", vec![Use::Transcription]),

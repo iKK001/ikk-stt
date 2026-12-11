@@ -136,6 +136,7 @@ class Profiles {
     if (p['providers'] == null || p['sound'] == null) return false;
     final providers = p['providers'] as Map<String, dynamic>;
     if (spec['provider'] != null) providers['active'] = spec['provider'];
+    if (spec['language'] != null) providers['language'] = spec['language'];
     final sound = p['sound'] as Map<String, dynamic>;
     sound['vad'] ??= <String, dynamic>{};
     applyVoicePreset(p, true);

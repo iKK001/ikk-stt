@@ -56,6 +56,7 @@ pub fn about() -> AboutInfo {
 
 /// Provider ids compiled into this build.
 pub fn provider_ids() -> Vec<String> {
+    engine::link_extras();
     let mut reg = ikk_stt::ProviderRegistry::new();
     ikk_providers::register_all(&mut reg);
     reg.ids().into_iter().map(|p| p.0).collect()
