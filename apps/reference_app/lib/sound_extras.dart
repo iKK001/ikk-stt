@@ -35,6 +35,10 @@ Map<String, dynamic>? addedProfile() => null;
 /// A further part of the summary line, or null.
 String? soundSummary(UiStrings t, Map<String, dynamic> sound) => null;
 
+/// Values the program sets from other values, before the settings are
+/// stored or a dictation starts.
+void settingsRule(Map<String, dynamic> settings) {}
+
 /// A speech service the program gives the Default profile, or null to
 /// leave it as it is.
 const String? defaultProfileProvider = null;
@@ -48,6 +52,20 @@ List<Widget> providerControls(
   required VoidCallback save,
 }) =>
     const [];
+
+/// Further controls of the speech service card, below the key.
+List<Widget> providerControlsBelowKey(
+  BuildContext context, {
+  required UiStrings t,
+  required String provider,
+  required Map<String, dynamic> sound,
+  required VoidCallback save,
+}) =>
+    const [];
+
+/// Whether the speech service of these settings tells what else it heard
+/// for a word (word suggestions then need no text model).
+bool serviceSuggests(Map<String, dynamic> settings) => false;
 
 /// Names of speech services the program adds, by id.
 const addedProviderNames = <String, String>{};

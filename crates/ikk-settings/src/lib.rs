@@ -131,6 +131,16 @@ pub struct TextSettings {
     /// written as words.
     #[serde(default = "default_true")]
     pub quote_commands: bool,
+    /// The dictation window by choice: what is dictated is kept in the
+    /// app, the person looks at it there and inserts it when it is right.
+    /// Nothing is typed before.
+    #[serde(default)]
+    pub review_before_insert: bool,
+    /// What the person changes with the correction tools (a word picked
+    /// from the choices, a part said again, a corrected range) goes back
+    /// to the speech service, where the service learns from changes.
+    #[serde(default)]
+    pub report_corrections: bool,
 }
 
 /// One spoken sign of the user: what is said (up to three words) and
@@ -155,6 +165,8 @@ impl Default for TextSettings {
             training: TrainingSettings::default(),
             word_proposals: true,
             quote_commands: true,
+            review_before_insert: false,
+            report_corrections: false,
         }
     }
 }

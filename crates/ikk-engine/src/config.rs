@@ -194,6 +194,8 @@ pub fn start_config(settings: &Settings) -> StartConfig {
         correction: settings.text.live_correction,
         corrector: settings.text.corrector.clone(),
         correction_rewrites: settings.text.correction_rewrites,
+        review: settings.text.review_before_insert,
+        report: settings.text.report_corrections,
     }
 }
 

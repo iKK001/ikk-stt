@@ -139,6 +139,12 @@ pub fn set_audio_mode(on: bool) {
     platform::set_audio_mode(on);
 }
 
+/// The buttons' rings are yellow instead of white: what the person
+/// changes with them goes back to the speech service.
+pub fn set_feedback(on: bool) {
+    platform::set_feedback(on);
+}
+
 /// What the start button corrects; the range button's glyph shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RangeMode {

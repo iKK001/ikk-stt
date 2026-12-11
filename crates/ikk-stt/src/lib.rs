@@ -335,8 +335,59 @@ pub enum TranscriptEvent {
     Usage { uploaded_ms: u64, recorded_ms: u64 },
     /// Provider or transport failure.
     Error(ErrorClass),
+    /// More about the segment whose `Final` came just before: sent by
+    /// services that name their segments and tell what else may have been
+    /// said for a word. The shell offers it; nothing is typed from it.
+    Segment(SegmentInfo),
     /// Provider closed the session.
     Closed,
+}
+
+/// A finished segment as its service names it, with its words.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SegmentInfo {
+    /// The service's name for the segment; [`Feedback`] refers to it.
+    pub id: String,
+    pub text: String,
+    pub words: Vec<WordInfo>,
+}
+
+/// A word of a [`SegmentInfo`]; its place in `words` is its index.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WordInfo {
+    pub text: String,
+    /// How sure the service is of the word (0..1), when it tells.
+    #[serde(default)]
+    pub confidence: Option<f32>,
+    /// What else may have been said, the most likely first.
+    #[serde(default)]
+    pub alternatives: Vec<String>,
+}
+
+/// The text the person accepted for one or several segments, for a
+/// service that learns from it ([`Provider::feedback`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Feedback {
+    /// The segments the text stands for, in the order they were said.
+    pub segments: Vec<String>,
+    /// Their text as the person accepted it, changed or not.
+    pub text: String,
+    /// The person lets the service keep it; false: nothing is kept.
+    pub store: bool,
+    /// Words that were said again instead of being typed.
+    #[serde(default)]
+    pub replacements: Vec<Replaced>,
+}
+
+/// Words `start_word` ..= `end_word` of `segment` (indices into its
+/// [`SegmentInfo::words`]) were replaced by saying them again, which
+/// gave the segment `by_segment`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Replaced {
+    pub segment: String,
+    pub start_word: usize,
+    pub end_word: usize,
+    pub by_segment: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -456,6 +507,12 @@ pub trait Provider: Send + Sync {
     /// anything. Checked after consent, before a session opens.
     fn setup_needed(&self) -> Option<Setup> {
         None
+    }
+
+    /// The text the person accepted goes back to a service that learns
+    /// from it. Services that take none answer `Unsupported`.
+    async fn feedback(&self, _cfg: &SessionConfig, _feedback: Feedback) -> Result<(), SttError> {
+        Err(SttError::Unsupported)
     }
 }
 

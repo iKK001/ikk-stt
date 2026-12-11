@@ -277,6 +277,7 @@ class _HomeScreenState extends State<HomeScreen> {
     await _loadCorrectorKey('openai');
     await _loadCorrectorKey('anthropic');
     _events = _engine.events().listen(_onEvent);
+    settingsRule(_settings);
     _engine.rememberSettings(settingsJson: jsonEncode(_settings));
     await _loadVoice();
     await _loadFloating();
@@ -434,6 +435,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _saveSettings() async {
+    settingsRule(_settings);
     _profiles.storeActive();
     final json = jsonEncode(_settings);
     try {
@@ -1547,6 +1549,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _fallbackText = '';
     });
     try {
+      settingsRule(_settings);
       _engine.start(settingsJson: jsonEncode(_settings));
     } catch (e) {
       setState(() => _error = '$e');
@@ -3290,6 +3293,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 FilledButton(onPressed: _saveKey, child: Text(_t['save'])),
               ],
             ),
+            ...providerControlsBelowKey(context, t: _t, provider: _provider, sound: _settings['sound'] as Map<String, dynamic>, save: _saveSettings),
           ],
         ),
       ),
@@ -3386,7 +3390,9 @@ class _HomeScreenState extends State<HomeScreen> {
   /// start button is grey while that range is chosen without them.
   void _syncSuggestions() {
     final corrector = (_text['corrector'] as String?) ?? '';
-    final available = (corrector == 'openai' || corrector == 'anthropic') && (_correctorKeys[corrector]?.$1 ?? false);
+    // A text model with its key, or a speech service that tells what
+    // else it heard for a word.
+    final available = ((corrector == 'openai' || corrector == 'anthropic') && (_correctorKeys[corrector]?.$1 ?? false)) || serviceSuggests(_settings);
     _engine.setSuggestionsAvailable(available: available);
     KeyboardBridge.setSuggestionsAvailable(available);
   }

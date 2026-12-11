@@ -22,6 +22,7 @@
 
 mod commands;
 pub mod config;
+mod feedback;
 pub mod training;
 
 use std::collections::HashMap;
@@ -133,7 +134,18 @@ pub struct StartConfig {
     /// With `correction`: write the corrected text over the typed one.
     /// Otherwise it is only reported ([`EngineEvent::Suggestion`]).
     pub correction_rewrites: bool,
+    /// The dictation window by choice: the text is kept for the shell
+    /// ([`EngineEvent::KeptText`]) and typed only when the shell sends it
+    /// back with [`EngineCommand::InsertText`].
+    pub review: bool,
+    /// What the person changes with the correction tools goes back to a
+    /// speech service that names its segments and learns from changes.
+    pub report: bool,
 }
+
+/// What the person changed goes back to the speech service this long
+/// after the last change.
+const FEEDBACK_SETTLE: Duration = Duration::from_secs(20);
 
 /// The correction button's provider call gets this long; dictated words
 /// wait meanwhile, so it is short.
@@ -288,6 +300,13 @@ pub enum EngineCommand {
     TransferToTarget,
     /// Fallback mode: shell took the text (copy/share); clear it.
     ClearSessionText,
+    /// The dictation window's text as the person left it goes into the
+    /// target (see [`StartConfig::review`]).
+    InsertText(String),
+    /// The text the person accepted goes back to the speech service of
+    /// the last dictation, where the service learns from it; answered
+    /// with [`EngineEvent::FeedbackResult`].
+    Feedback(ikk_stt::Feedback),
     /// Offline voice commands on (trained words + what to start with) or off.
     SetVoiceCommands(Option<Box<VoiceSetup>>),
     /// The corrector answered for the segments `from` ..= `through`.
@@ -316,6 +335,8 @@ pub enum EngineCommand {
     },
     /// Internal: the spoken replacement has settled (or timed out).
     ReplaceTick(u64),
+    /// Internal: no change for a while; what was changed goes back.
+    FeedbackTick(u64),
     /// Word suggestions: read the selection in the app in front and ask
     /// the text model what else may have been said there.
     SuggestWords(CorrectRequest),
@@ -356,6 +377,16 @@ pub enum EngineEvent {
     },
     /// Fallback text was typed into a target; shell may hide the window.
     Transferred(usize),
+    /// Review ([`StartConfig::review`]): this text would have been typed
+    /// and was kept instead; the shell adds it to its dictation window.
+    KeptText(String),
+    /// What became of an [`EngineCommand::Feedback`]: taken by the
+    /// service, or why not. `segments` names the ones it was for.
+    FeedbackResult {
+        segments: Vec<String>,
+        ok: bool,
+        message: String,
+    },
     /// Characters handed to the sink.
     Typed(usize),
     /// Live correction without rewriting: how the checker would write the
@@ -515,6 +546,17 @@ pub struct Engine {
     credentials: HashMap<ProviderId, Secret>,
     state: EngineState,
     output_mode: OutputMode,
+    /// See [`StartConfig::review`].
+    review: bool,
+    /// See [`StartConfig::report`]: the segments of the service with
+    /// what was changed in them.
+    report: bool,
+    feedback: feedback::Tracker,
+    feedback_generation: u64,
+    /// The segment a part said again gave (replace by voice).
+    said_again: Option<String>,
+    /// The session settings of the last dictation: where feedback goes.
+    last_session: Option<SessionConfig>,
     session_text: String,
     /// The end of what earlier dictations of this run wrote (see
     /// [`SessionConfig::context`]); emptied with the session text.
@@ -605,6 +647,12 @@ impl Engine {
             credentials: HashMap::new(),
             state: EngineState::Idle,
             output_mode: OutputMode::Inject,
+            review: false,
+            report: false,
+            feedback: feedback::Tracker::default(),
+            feedback_generation: 0,
+            said_again: None,
+            last_session: None,
             session_text: String::new(),
             earlier_text: String::new(),
             events: ev_tx,
@@ -819,6 +867,22 @@ impl Engine {
                 result,
             } => {
                 self.word_choices_ready(original, bounds, result).await;
+                Ok(())
+            }
+            EngineCommand::FeedbackTick(generation) => {
+                if generation == self.feedback_generation {
+                    for feedback in self.feedback.take() {
+                        self.send_feedback(feedback).await;
+                    }
+                }
+                Ok(())
+            }
+            EngineCommand::InsertText(text) => {
+                self.session_text = text;
+                self.transfer().await
+            }
+            EngineCommand::Feedback(feedback) => {
+                self.send_feedback(feedback).await;
                 Ok(())
             }
             EngineCommand::ApplyChoice(text) => {
@@ -1194,6 +1258,7 @@ impl Engine {
                 }
             }
         }
+        self.last_session = Some(cfg.session.clone());
         // What the dictation before wrote is the text before this one.
         keep_earlier(&mut self.earlier_text, &self.session_text, EARLIER_TEXT_CHARS);
         if cfg.session.context.is_empty() {
@@ -1231,7 +1296,15 @@ impl Engine {
             last_request: None,
             tick_pending: false,
         });
-        self.decide_output_mode().await?;
+        self.review = cfg.review;
+        // With review the shell reports what the person accepted itself.
+        self.report = cfg.report && !cfg.review;
+        if cfg.review {
+            // Nothing is typed: no target is needed yet.
+            self.output_mode = OutputMode::Fallback;
+        } else {
+            self.decide_output_mode().await?;
+        }
 
         // Our session stream takes over from the voice listener. Providers
         // with their own microphone run next to it (Windows and macOS let
@@ -1504,6 +1577,19 @@ impl Engine {
                 if self.state == EngineState::Listening {
                     self.stop().await;
                 }
+            }
+            TranscriptEvent::Segment(info) => {
+                if self.report {
+                    let said_again = self.replace.is_some();
+                    if said_again {
+                        self.said_again = Some(info.id.clone());
+                    }
+                    self.feedback.add(info.clone(), said_again);
+                }
+                let _ = self
+                    .events
+                    .send(EngineEvent::Transcript(TranscriptEvent::Segment(info)))
+                    .await;
             }
             TranscriptEvent::Refined { segments, text } => self.apply_refined(segments, text).await,
             TranscriptEvent::Replace(text) => {
@@ -1983,6 +2069,10 @@ impl Engine {
         if let Err(e) = outcome {
             self.say_error(&format!("replace: {e}")).await;
         }
+        let by_segment = self.said_again.take();
+        if changed {
+            self.note_change(&r.original, &text, by_segment);
+        }
         let _ = self
             .events
             .send(EngineEvent::Replaced {
@@ -2112,26 +2202,39 @@ impl Engine {
                 .await;
             return;
         }
-        // Only a text model can: the on-device corrector that steps in
-        // without a key knows spelling, not what was said.
+        // What the speech service itself heard as alternatives comes
+        // first, where it gave any for what was dictated. Otherwise only
+        // a text model can: the on-device corrector that steps in without
+        // a key knows spelling, not what was said.
+        let from_service = self.report && self.feedback.has_alternatives();
         let chosen = self.registry.corrector_named(&req.corrector);
-        let Some(corrector) = chosen.filter(|c| !c.local() && matches!(c.id(), "openai" | "anthropic")) else {
-            self.say_error("suggestions: need-ai-corrector").await;
-            return;
+        let model = chosen.filter(|c| !c.local() && matches!(c.id(), "openai" | "anthropic"));
+        let model = match model {
+            Some(corrector) => {
+                let credential = self
+                    .credentials
+                    .get(&ProviderId(corrector.id().to_string()))
+                    .map(|s| s.expose().to_string());
+                let allowed = self.consent.decision(corrector.id()) == Decision::Allowed;
+                if allowed && credential.is_some() {
+                    Some((corrector, credential))
+                } else if from_service {
+                    None
+                } else if !allowed {
+                    let r = recipient_for(corrector.id(), corrector.display_name());
+                    let _ = self.events.send(EngineEvent::ConsentRequired(r)).await;
+                    return;
+                } else {
+                    self.say_error("suggestions: need-ai-corrector").await;
+                    return;
+                }
+            }
+            None if from_service => None,
+            None => {
+                self.say_error("suggestions: need-ai-corrector").await;
+                return;
+            }
         };
-        let credential = self
-            .credentials
-            .get(&ProviderId(corrector.id().to_string()))
-            .map(|s| s.expose().to_string());
-        if self.consent.decision(corrector.id()) != Decision::Allowed {
-            let r = recipient_for(corrector.id(), corrector.display_name());
-            let _ = self.events.send(EngineEvent::ConsentRequired(r)).await;
-            return;
-        }
-        if credential.is_none() {
-            self.say_error("suggestions: need-ai-corrector").await;
-            return;
-        }
         self.hold = Some(String::new());
         self.correcting = Some(CorrectionRange::Selection);
         // The marked part and the text around it: from the host that holds
@@ -2183,6 +2286,19 @@ impl Engine {
             None => probed.as_deref().and_then(sentence_start),
         };
         self.range_language = req.language.clone();
+        if from_service {
+            let choices = self.feedback.alternatives(&original);
+            if !choices.is_empty() {
+                info!(found = choices.len(), "word suggestions from the speech service");
+                self.word_choices_ready(original, bounds, Ok(choices)).await;
+                return;
+            }
+        }
+        let Some((corrector, credential)) = model else {
+            // The service gave nothing for this word and no text model is there.
+            self.word_choices_ready(original, bounds, Ok(Vec::new())).await;
+            return;
+        };
         // What the model judges with: the sentences around the marked
         // part, its place shown by ⟦ ⟧; failing that, the text typed in
         // this session.
@@ -2280,6 +2396,7 @@ impl Engine {
         self.correcting = Some(CorrectionRange::Selection);
         let text = shape_correction(&original, &text, self.range_at_start.take(), &self.range_language);
         let chars = text.chars().count();
+        let picked = text.clone();
         let pasted = if std::mem::take(&mut self.choice_host) {
             // The host holds the marked part and puts the pick over it.
             let _ = self.events.send(EngineEvent::HostReplace { text }).await;
@@ -2291,6 +2408,7 @@ impl Engine {
         };
         match pasted {
             Ok(()) => {
+                self.note_change(&original, &picked, None);
                 let _ = self.events.send(EngineEvent::Corrected { changed: true, chars }).await;
             }
             Err(e) => self.say_error(&format!("suggestions: {e}")).await,
@@ -2308,6 +2426,7 @@ impl Engine {
         let outcome = match result {
             Ok(Some(text)) if host => {
                 let chars = text.chars().count();
+                self.note_change(&original, &text, None);
                 let _ = self.events.send(EngineEvent::HostReplace { text }).await;
                 Ok((true, chars))
             }
@@ -2316,6 +2435,7 @@ impl Engine {
                 // spaces at both ends stay.
                 let text = shape_correction(&original, &text, self.range_at_start.take(), &self.range_language);
                 let chars = text.chars().count();
+                self.note_change(&original, &text, None);
                 tokio::task::spawn_blocking(move || paste_over_selection(&text, prior))
                     .await
                     .unwrap_or_else(|e| Err(e.to_string()))
@@ -2429,6 +2549,48 @@ impl Engine {
         }
     }
 
+    /// A correction tool put `to` where `from` stood: noted for the
+    /// service, and sent a while after the last change (a service takes
+    /// one correction for a segment, so changes are gathered first).
+    fn note_change(&mut self, from: &str, to: &str, by_segment: Option<String>) {
+        if !self.report || !self.feedback.changed(from, to, by_segment.as_deref()) {
+            return;
+        }
+        self.feedback_generation += 1;
+        let (generation, tx) = (self.feedback_generation, self.self_tx.clone());
+        tokio::spawn(async move {
+            tokio::time::sleep(FEEDBACK_SETTLE).await;
+            let _ = tx.send(EngineCommand::FeedbackTick(generation)).await;
+        });
+    }
+
+    /// The accepted text goes to the speech service of the last dictation
+    /// (see [`ikk_stt::Provider::feedback`]); the answer comes as an event.
+    async fn send_feedback(&mut self, feedback: ikk_stt::Feedback) {
+        let segments = feedback.segments.clone();
+        let target = self
+            .last_session
+            .clone()
+            .and_then(|cfg| self.registry.get(&cfg.provider).map(|p| (p, cfg)));
+        let events = self.events.clone();
+        tokio::spawn(async move {
+            let result = match target {
+                Some((provider, cfg)) => provider.feedback(&cfg, feedback).await.map_err(|e| e.to_string()),
+                None => Err("no dictation to answer for".to_string()),
+            };
+            if let Err(e) = &result {
+                warn!(%e, "feedback was not taken");
+            }
+            let _ = events
+                .send(EngineEvent::FeedbackResult {
+                    segments,
+                    ok: result.is_ok(),
+                    message: result.err().unwrap_or_default(),
+                })
+                .await;
+        });
+    }
+
     /// Probe the target and pick the output mode for this session.
     async fn decide_output_mode(&mut self) -> Result<(), EngineError> {
         let reason = match self.sink.probe() {
@@ -2473,6 +2635,9 @@ impl Engine {
         }
         self.session_text.push_str(text);
         if self.output_mode == OutputMode::Fallback {
+            if self.review {
+                let _ = self.events.send(EngineEvent::KeptText(text.to_string())).await;
+            }
             return Ok(n);
         }
         // Only the joining space is dropped here; a line break is text.

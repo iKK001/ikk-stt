@@ -43,6 +43,9 @@ abstract class IkkEngine implements RustOpaqueInterface {
 
   void grantConsent({required String provider});
 
+  /// The dictation window's text, as the person left it, into the target.
+  void insertText({required String text});
+
   void loadConsent({required String consentJson});
 
   /// A range button outside the floating panel: the
@@ -60,6 +63,11 @@ abstract class IkkEngine implements RustOpaqueInterface {
     required String settingsJson,
     required String original,
   });
+
+  /// The accepted text back to the speech service of the last dictation
+  /// (JSON: `segments`, `text`, `store`, `replacements`); the answer is
+  /// the event `FeedbackResult`.
+  void sendFeedback({required String feedbackJson});
 
   /// The switch on the floating panel: audio correction (replace by
   /// voice) or AI correction; the shell keeps the choice.

@@ -186,6 +186,18 @@ impl IkkEngine {
     pub fn transfer_to_target(&self) -> Result<(), String> {
         self.inner.engine.transfer_to_target()
     }
+    /// The dictation window's text, as the person left it, into the target.
+    #[frb(sync)]
+    pub fn insert_text(&self, text: String) -> Result<(), String> {
+        self.inner.engine.insert_text(&text)
+    }
+    /// The accepted text back to the speech service of the last dictation
+    /// (JSON: `segments`, `text`, `store`, `replacements`); the answer is
+    /// the event `FeedbackResult`.
+    #[frb(sync)]
+    pub fn send_feedback(&self, feedback_json: String) -> Result<(), String> {
+        self.inner.engine.send_feedback(&feedback_json)
+    }
     /// Where the floating buttons are: x, y (top-left corner, screen
     /// points) and, when known, their anchor on the screen — 1 if measured
     /// from the right edge (else 0), that distance, 1 if measured from the

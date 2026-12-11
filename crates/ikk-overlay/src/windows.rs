@@ -589,6 +589,15 @@ pub fn set_audio_mode(on: bool) {
     post(MSG_REDRAW);
 }
 
+/// Yellow rings: changes go back to the speech service.
+static FEEDBACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_feedback(on: bool) {
+    if FEEDBACK.swap(on, std::sync::atomic::Ordering::Relaxed) != on {
+        post(MSG_REDRAW);
+    }
+}
+
 pub fn set_start_disabled(on: bool) {
     if let Ok(mut s) = state().lock() {
         s.start_disabled = on;
@@ -1234,6 +1243,13 @@ unsafe fn render(hwnd: HWND) {
             let v = (0xE0 as f64 + (0xFF - 0xE0) as f64 * bright) as u32;
             0xFF00_0000 | (v << 16) | (v << 8) | v
         };
+        // A button's ring: the glyph colour, or yellow while changes go
+        // back to the speech service.
+        let ring_colour = if FEEDBACK.load(std::sync::atomic::Ordering::Relaxed) {
+            0xFFFF_CC00u32
+        } else {
+            glyph
+        };
         // Drawing helpers over the graphics.
         let fill_ellipse = |x: f32, y: f32, d: f32, c: u32| {
             let mut b: *mut GpSolidFill = std::ptr::null_mut();
@@ -1316,7 +1332,7 @@ unsafe fn render(hwnd: HWND) {
             GRAY
         };
         fill_ellipse(ring / 2.0, ring / 2.0, inner, argb(mic, bright));
-        stroke_ellipse(ring / 2.0, ring / 2.0, inner, ring, glyph);
+        stroke_ellipse(ring / 2.0, ring / 2.0, inner, ring, ring_colour);
         text(
             "\u{E720}",
             w!("Segoe MDL2 Assets"),
@@ -1348,9 +1364,9 @@ unsafe fn render(hwnd: HWND) {
                 BRAND
             };
             fill_ellipse(x0 + ring / 2.0, ring / 2.0, inner, argb(BRAND, bright));
-            stroke_ellipse(x0 + ring / 2.0, ring / 2.0, inner, ring, glyph);
+            stroke_ellipse(x0 + ring / 2.0, ring / 2.0, inner, ring, ring_colour);
             fill_ellipse(x0 + ring / 2.0, y1 + ring / 2.0, inner, argb(face, bright));
-            stroke_ellipse(x0 + ring / 2.0, y1 + ring / 2.0, inner, ring, glyph);
+            stroke_ellipse(x0 + ring / 2.0, y1 + ring / 2.0, inner, ring, ring_colour);
             if busy != 0 {
                 let t = since.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
                 let start = ((t * 400.0) % 360.0) as f32;
@@ -1459,7 +1475,7 @@ unsafe fn render(hwnd: HWND) {
                 1.0,
                 0xFF70_7070,
             );
-            stroke_ellipse(x0 + ring / 2.0, ring / 2.0, inner, ring, glyph);
+            stroke_ellipse(x0 + ring / 2.0, ring / 2.0, inner, ring, ring_colour);
             let off = 0xFFB8_B8B8;
             text(
                 "AI",

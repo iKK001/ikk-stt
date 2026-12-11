@@ -218,6 +218,15 @@ impl Shared {
         if let Ok(range) = ikk_ffi::engine::FfiEngine::correction_range(json) {
             ikk_overlay::set_range_mode(ikk_overlay::RangeMode::parse(&range));
         }
+        // Yellow rings while what the person changes goes back to the
+        // speech service.
+        {
+            let on = serde_json::from_str::<serde_json::Value>(json).is_ok_and(|j| {
+                let text = &j["text"];
+                text["report_corrections"] == true || text["review_before_insert"] == true
+            });
+            ikk_overlay::set_feedback(on);
+        }
         self.show_start_availability();
         self.persist();
     }

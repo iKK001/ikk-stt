@@ -129,6 +129,17 @@ impl FfiEngine {
     pub fn transfer_to_target(&self) -> Result<(), String> {
         self.send(EngineCommand::TransferToTarget)
     }
+    /// The dictation window's text, as the person left it, into the target.
+    pub fn insert_text(&self, text: &str) -> Result<(), String> {
+        self.send(EngineCommand::InsertText(text.to_string()))
+    }
+    /// The accepted text back to the speech service of the last dictation
+    /// (`feedback_json`: an `ikk_stt::Feedback`); the answer is the event
+    /// `FeedbackResult`.
+    pub fn send_feedback(&self, feedback_json: &str) -> Result<(), String> {
+        let feedback: ikk_stt::Feedback = serde_json::from_str(feedback_json).map_err(|e| e.to_string())?;
+        self.send(EngineCommand::Feedback(feedback))
+    }
     /// The correction button: correct the range chosen in the settings
     /// with the corrector chosen there.
     pub fn correct_now(&self, settings_json: &str) -> Result<(), String> {

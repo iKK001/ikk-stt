@@ -146,6 +146,8 @@ fn start_cfg() -> StartConfig {
         correction: false,
         corrector: String::new(),
         correction_rewrites: false,
+        review: false,
+        report: false,
     }
 }
 
