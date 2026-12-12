@@ -127,6 +127,14 @@ pub fn consent_save(path: String, json: String) -> Result<(), String> {
     ikk_ffi::consent_save(&path, &json)
 }
 
+/// The app's window to the front and above the windows of other programs
+/// (`top`), or an ordinary window again: for a question the person must
+/// see, asked while another program is in front. Nothing on phones.
+#[flutter_rust_bridge::frb(sync)]
+pub fn set_app_on_top(top: bool) {
+    ikk_overlay::set_app_on_top(top);
+}
+
 /// Whether this platform has the floating microphone button.
 #[flutter_rust_bridge::frb(sync)]
 pub fn floating_button_supported() -> bool {

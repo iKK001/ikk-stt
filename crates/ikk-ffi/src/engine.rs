@@ -110,6 +110,11 @@ impl FfiEngine {
     pub fn cut_segment(&self) -> Result<(), String> {
         self.send(EngineCommand::CutSegment)
     }
+    /// The service was chosen in the settings: ask for consent now if it
+    /// needs one and has none (the event `ConsentRequired`).
+    pub fn ask_consent(&self, provider: &str) -> Result<(), String> {
+        self.send(EngineCommand::AskConsent(provider.into()))
+    }
     pub fn grant_consent(&self, provider: &str) -> Result<(), String> {
         self.send(EngineCommand::GrantConsent(provider.into()))
     }

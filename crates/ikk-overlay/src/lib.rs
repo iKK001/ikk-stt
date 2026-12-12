@@ -139,6 +139,14 @@ pub fn set_audio_mode(on: bool) {
     platform::set_audio_mode(on);
 }
 
+/// The program's own window comes to the front and stays above the
+/// windows of other programs (`on`: while it shows something the person
+/// must answer, such as the question before a speech service is used
+/// for the first time), or is an ordinary window again.
+pub fn set_app_on_top(on: bool) {
+    platform::set_app_on_top(on);
+}
+
 /// The buttons' rings are yellow instead of white: what the person
 /// changes with them goes back to the speech service.
 pub fn set_feedback(on: bool) {

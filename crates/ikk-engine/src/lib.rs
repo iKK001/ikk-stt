@@ -290,6 +290,11 @@ pub enum EngineCommand {
     CutSegment,
     GrantConsent(String),
     DenyConsent(String),
+    /// The person chose this service in the settings: where it gets
+    /// something sent and is not allowed yet, the question is asked now
+    /// ([`EngineEvent::ConsentRequired`]) instead of at the first
+    /// dictation, when another program is in front.
+    AskConsent(String),
     /// Shell loaded the persisted consent decisions at startup.
     LoadConsent(ConsentState),
     /// Shell loaded a key from the keychain; the engine injects it into
@@ -758,6 +763,23 @@ impl Engine {
             EngineCommand::CutSegment => {
                 if let Some(s) = self.session.as_mut() {
                     s.cut_segment().await?;
+                }
+                Ok(())
+            }
+            EngineCommand::AskConsent(id) => {
+                // A speech service over the network, or a text checker
+                // that is not on the device.
+                let sends = self
+                    .registry
+                    .get(&ProviderId(id.clone()))
+                    .is_some_and(|p| p.capabilities().requires_network)
+                    || self
+                        .registry
+                        .corrector_named(&id)
+                        .is_some_and(|c| c.id() == id && !c.local());
+                if sends && self.consent.decision(&id) != Decision::Allowed {
+                    let r = self.recipient(&id);
+                    let _ = self.events.send(EngineEvent::ConsentRequired(r)).await;
                 }
                 Ok(())
             }

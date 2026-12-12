@@ -71,6 +71,12 @@ impl IkkEngine {
     pub fn cut_segment(&self) -> Result<(), String> {
         self.inner.engine.cut_segment()
     }
+    /// The service was chosen in the settings: the consent question is
+    /// asked now if the service needs one and has none.
+    #[frb(sync)]
+    pub fn ask_consent(&self, provider: String) -> Result<(), String> {
+        self.inner.engine.ask_consent(&provider)
+    }
     #[frb(sync)]
     pub fn grant_consent(&self, provider: String) -> Result<(), String> {
         self.inner.engine.grant_consent(&provider)

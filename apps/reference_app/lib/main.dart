@@ -600,11 +600,35 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  /// Services whose consent question was asked because they were chosen
+  /// in the settings (not because a dictation started).
+  final _consentAtChoice = <String>{};
+
+  /// A service was chosen in a dropdown: its consent question comes now,
+  /// while the app is in front, not at the first dictation.
+  void _askConsentAtChoice(String id) {
+    _consentAtChoice.add(id);
+    try {
+      _engine.askConsent(provider: id);
+    } catch (_) {
+      _consentAtChoice.remove(id);
+    }
+    // No question came (allowed already, or nothing is sent to it): a
+    // later question for it is then one a dictation asked.
+    Future<void>.delayed(const Duration(seconds: 5), () => _consentAtChoice.remove(id));
+  }
+
   Future<void> _askConsent(Map<String, dynamic> r) async {
+    // Asked at the choice: allowing it starts no dictation.
+    final atChoice = _consentAtChoice.remove(r['id']);
     final usesList = (r['uses'] as List).cast<String>();
     final uses = usesList.join(', ');
     // A text checker gets the dictated text, not the recordings.
     final textOnly = usesList.every((u) => u == 'Correction');
+    // Asked by the core, often while another program is in front (the
+    // floating button, a spoken start): the app's window comes to the
+    // front and stays above the others until the question is answered.
+    setAppOnTop(top: true);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -616,7 +640,11 @@ class _HomeScreenState extends State<HomeScreen> {
             Text(_t.fmt(textOnly ? 'consentBodyText' : 'consentBodyAudio', {'p': r['name'], 'u': uses})),
             const SizedBox(height: 12),
             TextButton(
-              onPressed: () => launchUrl(Uri.parse(r['privacy_url'] as String)),
+              // The page opens in the browser: that must not be covered.
+              onPressed: () {
+                setAppOnTop(top: false);
+                launchUrl(Uri.parse(r['privacy_url'] as String));
+              },
               child: Text(_t['privacyPolicy']),
             ),
           ],
@@ -627,11 +655,12 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
     );
+    setAppOnTop(top: false);
     if (ok == true) {
       _engine.grantConsent(provider: r['id'] as String);
       // A text checker's consent (live correction, correction button):
       // the engine goes on by itself; only audio consent came from a start.
-      if (!textOnly) _start();
+      if (!textOnly && !atChoice) _start();
     } else {
       _engine.denyConsent(provider: r['id'] as String);
     }
@@ -1516,6 +1545,8 @@ class _HomeScreenState extends State<HomeScreen> {
   /// The provider needs a setting outside the app (asked after consent).
   Future<void> _askSetup(Map<String, dynamic> s) async {
     final url = s['settings_url'] as String? ?? '';
+    // As the consent question: seen whatever program is in front.
+    setAppOnTop(top: true);
     final retry = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -1525,13 +1556,18 @@ class _HomeScreenState extends State<HomeScreen> {
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(_t['cancel'])),
           if (url.isNotEmpty)
             TextButton(
-              onPressed: () => launchUrl(Uri.parse(url)),
+              // The system's settings open: they must not be covered.
+              onPressed: () {
+                setAppOnTop(top: false);
+                launchUrl(Uri.parse(url));
+              },
               child: Text(_t['openSettings']),
             ),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(_t['doneStart'])),
         ],
       ),
     );
+    setAppOnTop(top: false);
     if (retry == true) _start();
   }
 
@@ -3259,6 +3295,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 await _saveSettings();
                 await _loadKey();
                 setState(() {});
+                _askConsentAtChoice(p);
               },
             ),
             _keyStatus(),
@@ -3544,6 +3581,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 if (c == null) return;
                 _text['corrector'] = c;
                 _saveSettings();
+                _askConsentAtChoice(c);
               },
             ),
             if (corrector == 'ondevice')

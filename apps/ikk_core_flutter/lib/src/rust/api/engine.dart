@@ -13,6 +13,10 @@ abstract class IkkEngine implements RustOpaqueInterface {
   /// (`HostReplace` for a host).
   void applyChoice({required String text});
 
+  /// The service was chosen in the settings: the consent question is
+  /// asked now if the service needs one and has none.
+  void askConsent({required String provider});
+
   void clearSessionText();
 
   /// Phones: correct text the host selected itself (`HostReplace` answers).

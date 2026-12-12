@@ -589,6 +589,53 @@ pub fn set_audio_mode(on: bool) {
     post(MSG_REDRAW);
 }
 
+/// See [`crate::set_app_on_top`]: the program's own main window (the
+/// app's window class; the buttons have their own) above all others, or
+/// ordinary again.
+pub fn set_app_on_top(on: bool) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetClassNameW, GetWindowThreadProcessId, IsIconic, SetForegroundWindow, HWND_NOTOPMOST,
+        SWP_SHOWWINDOW, SW_RESTORE,
+    };
+    unsafe extern "system" fn each(hwnd: HWND, on: LPARAM) -> windows::core::BOOL {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        let mut class = [0u16; 64];
+        let n = GetClassNameW(hwnd, &mut class).max(0) as usize;
+        if pid == std::process::id() && String::from_utf16_lossy(&class[..n]) == "FLUTTER_RUNNER_WIN32_WINDOW" {
+            if on.0 != 0 {
+                if IsIconic(hwnd).as_bool() {
+                    let _ = ShowWindow(hwnd, SW_RESTORE);
+                }
+                let _ = SetWindowPos(
+                    hwnd,
+                    Some(HWND_TOPMOST),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+                );
+                let _ = SetForegroundWindow(hwnd);
+            } else {
+                let _ = SetWindowPos(
+                    hwnd,
+                    Some(HWND_NOTOPMOST),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+            }
+        }
+        windows::core::BOOL(1)
+    }
+    unsafe {
+        let _ = EnumWindows(Some(each), LPARAM(on as isize));
+    }
+}
+
 /// Yellow rings: changes go back to the speech service.
 static FEEDBACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 

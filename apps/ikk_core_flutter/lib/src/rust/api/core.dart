@@ -63,6 +63,12 @@ Future<String> consentLoad({required String path}) =>
 Future<void> consentSave({required String path, required String json}) =>
     RustLib.instance.api.crateApiCoreConsentSave(path: path, json: json);
 
+/// The app's window to the front and above the windows of other programs
+/// (`top`), or an ordinary window again: for a question the person must
+/// see, asked while another program is in front. Nothing on phones.
+void setAppOnTop({required bool top}) =>
+    RustLib.instance.api.crateApiCoreSetAppOnTop(top: top);
+
 /// Whether this platform has the floating microphone button.
 bool floatingButtonSupported() =>
     RustLib.instance.api.crateApiCoreFloatingButtonSupported();
