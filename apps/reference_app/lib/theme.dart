@@ -7,6 +7,10 @@ const buttonInk = Color(0xFF006688);
 const iconBackgroundBlue = Color(0xFFD4EDFC);
 const appBackground = Color(0xFFF6FAFE);
 
+/// The pink of the app's icon. For the app's name in the Impressum only:
+/// the interface itself stays blue.
+const iconPink = Color(0xFFEC4899);
+
 ThemeData ikkTheme() {
   final scheme = ColorScheme.fromSeed(seedColor: brandBlue).copyWith(
     primary: primaryBlue,

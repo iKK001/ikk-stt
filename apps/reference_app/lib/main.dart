@@ -4266,7 +4266,7 @@ class _HomeScreenState extends State<HomeScreen> {
     'languagetool': 'LanguageTool',
   };
 
-  static const _contactAddress = 'ikk-stt@ideenkaffee.ch';
+  static const _contactAddress = 'bettina@ideenkaffee.ch';
 
   static String _providerName(String id) =>
       addedProviderNames[id] ?? _providerNames[id] ?? (id.isEmpty ? id : id[0].toUpperCase() + id.substring(1));
@@ -4286,6 +4286,15 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Text('•  $n', style: text),
             ),
         ];
+    // The firm's logo in the maker's section: as large and as far in from
+    // the right edge as it was; smaller on a narrow screen, so that name
+    // and firm beside it keep their lines.
+    final narrow = MediaQuery.sizeOf(context).width < 500;
+    final logoHeight = narrow ? 64.0 : 118.0;
+    final logoWidth = logoHeight * 1600 / 1295; // the picture's proportions
+    final logoInset = narrow ? 0.0 : 28.0;
+    // The height of the two lines the logo is centred on.
+    const makerLines = 48.0;
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -4308,7 +4317,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('$appName App', style: Theme.of(context).textTheme.titleLarge),
+                          // The name in the pink of the app's icon, bold.
+                          Text('$appName App', style: Theme.of(context).textTheme.titleLarge?.copyWith(color: iconPink, fontWeight: FontWeight.bold)),
                           const SizedBox(height: 8),
                           Text(_t.fmt('aboutVersion', {'v': a.coreVersion, 'b': a.buildNumber, 'd': a.buildDate}), style: text),
                         ],
@@ -4325,13 +4335,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(height: 8),
                 const Divider(),
                 const SizedBox(height: 8),
-                // Who made it, set apart from the app above: the firm is
-                // the maker, not the product.
-                Text(_t['aboutMaker'], style: head),
-                const SizedBox(height: 4),
-                Text('Stephan Korner', style: text),
-                Text('Ideen Kaffee', style: text),
-                const SizedBox(height: 16),
                 Text(_t['contact'], style: head),
                 const SizedBox(height: 4),
                 InkWell(
@@ -4352,6 +4355,46 @@ class _HomeScreenState extends State<HomeScreen> {
                 Text('${_t['providers']} – ${_t['providersCorrection']}', style: head),
                 ...bullets(correction),
                 const SizedBox(height: 8),
+                // Who made it, at the very end and set apart by a second
+                // line: the firm is the maker, not the product.
+                const Divider(),
+                const SizedBox(height: 16),
+                Text(_t['aboutMaker'], style: head),
+                const SizedBox(height: 4),
+                // Name and firm, and the firm's logo at the right: its
+                // middle is level with the middle of these two lines. The
+                // logo is taller than the lines; it reaches above and
+                // below them without moving the heading away from the
+                // name.
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Stephan Korner', style: text),
+                          Text('Ideen Kaffee Korner', style: text),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Padding(
+                      padding: EdgeInsets.only(right: logoInset),
+                      child: SizedBox(
+                        width: logoWidth,
+                        height: makerLines,
+                        child: OverflowBox(
+                          minHeight: logoHeight,
+                          maxHeight: logoHeight,
+                          child: Image.asset('assets/icon/ikk_logo.png', width: logoWidth, height: logoHeight, fit: BoxFit.contain, semanticLabel: 'Ideen Kaffee'),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                // Room for the part of the logo that reaches below the lines.
+                SizedBox(height: (logoHeight - makerLines) / 2 + 8),
               ],
             ),
           ),

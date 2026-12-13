@@ -26,6 +26,9 @@ struct Token {
     /// The segment and the index of the service's word this still is;
     /// none for a word that came with a change.
     orig: Option<(String, usize)>,
+    /// The segment of the part said again this word came with, if it
+    /// came that way.
+    said_in: Option<String>,
     alternatives: Vec<String>,
 }
 
@@ -71,6 +74,7 @@ impl Tracker {
             .map(|(i, w)| Token {
                 text: w.text.clone(),
                 orig: Some((info.id.clone(), i)),
+                said_in: None,
                 alternatives: w.alternatives.clone(),
             })
             .collect();
@@ -175,11 +179,19 @@ impl Tracker {
                 to.split_whitespace().map(|w| Token {
                     text: w.to_string(),
                     orig: None,
+                    said_in: by_segment.map(str::to_string),
                     alternatives: Vec::new(),
                 }),
             )
             .collect();
         unit.changed = true;
+        // Parts said again before whose words are changed once more here.
+        let mut earlier: Vec<String> = Vec::new();
+        for id in removed.iter().filter_map(|t| t.said_in.clone()) {
+            if !earlier.contains(&id) {
+                earlier.push(id);
+            }
+        }
         // One word for one word (a pick from the choices): the new word
         // keeps the choices, with the word it replaced among them, so the
         // person can pick again; the last pick is what goes back.
@@ -207,6 +219,12 @@ impl Tracker {
                     by_segment: by.to_string(),
                 });
             }
+            // Words that had been said again and are said again anew: the
+            // words of the service they stood for are now replaced by
+            // the new part.
+            for r in unit.replacements.iter_mut().filter(|r| earlier.contains(&r.by_segment)) {
+                r.by_segment = by.to_string();
+            }
             // The part said again is reported with it, as it was said.
             if let Some(b) = self
                 .units
@@ -214,6 +232,47 @@ impl Tracker {
                 .find(|x| x.said_again && x.ids.first().map(String::as_str) == Some(by))
             {
                 b.changed = true;
+            }
+        }
+        // The earlier part itself must not go back as it was heard: the
+        // person did not leave it. Changed by a pick or a text model, its
+        // own text takes the same change (what was said there was
+        // misheard). Said again anew, or changed together with words
+        // from elsewhere, it is not reported at all: nobody accepted it.
+        let old: Vec<String> = removed
+            .iter()
+            .map(|t| plain(&t.text))
+            .filter(|w| !w.is_empty())
+            .collect();
+        for id in earlier {
+            let Some(part) = self
+                .units
+                .iter_mut()
+                .find(|x| x.said_again && !x.sent && x.ids.first() == Some(&id))
+            else {
+                continue;
+            };
+            let place = if by_segment.is_none() && !old.is_empty() {
+                let have: Vec<String> = part.tokens.iter().map(|t| plain(&t.text)).collect();
+                (0..=have.len().saturating_sub(old.len()))
+                    .rev()
+                    .find(|&i| have.len() >= old.len() && have[i..i + old.len()] == old[..])
+            } else {
+                None
+            };
+            match place {
+                Some(i) => {
+                    part.tokens.splice(
+                        i..i + old.len(),
+                        to.split_whitespace().map(|w| Token {
+                            text: w.to_string(),
+                            orig: None,
+                            said_in: None,
+                            alternatives: Vec::new(),
+                        }),
+                    );
+                }
+                None => part.changed = false,
             }
         }
     }
@@ -333,6 +392,97 @@ mod tests {
         assert_eq!(
             (back[1].segments.clone(), back[1].text.as_str()),
             (vec!["seg_2".to_string()], "kurz mitteilen")
+        );
+    }
+
+    /// A part said again that the person did not leave as it was heard is
+    /// never reported with the text that was heard.
+    #[test]
+    fn a_part_said_again_and_changed_once_more_does_not_go_back_as_heard() {
+        // Misheard when said again, then put right by a pick: the part's
+        // own text takes the pick.
+        let mut t = Tracker::default();
+        t.add(
+            segment(
+                "seg_1",
+                &[
+                    ("Ich", &[]),
+                    ("wollte", &[]),
+                    ("kurs", &[]),
+                    ("mit", &[]),
+                    ("teilen", &[]),
+                ],
+            ),
+            false,
+        );
+        t.add(segment("seg_2", &[("kurz", &[]), ("mitzuteilen", &[])]), true);
+        assert!(t.changed("kurs mit teilen", "kurz mitzuteilen", Some("seg_2")));
+        assert!(t.changed("mitzuteilen", "mitteilen", None));
+        let back = t.take();
+        assert_eq!(back.len(), 2);
+        assert_eq!(back[0].text, "Ich wollte kurz mitteilen");
+        assert_eq!(
+            back[0].replacements,
+            vec![Replaced {
+                segment: "seg_1".into(),
+                start_word: 2,
+                end_word: 4,
+                by_segment: "seg_2".into()
+            }]
+        );
+        assert_eq!(
+            (back[1].segments.clone(), back[1].text.as_str()),
+            (vec!["seg_2".to_string()], "kurz mitteilen")
+        );
+
+        // Misheard when said again, then said again anew: the first try
+        // is not reported, and the replaced words name the second try.
+        let mut t = Tracker::default();
+        t.add(
+            segment(
+                "seg_1",
+                &[
+                    ("Ich", &[]),
+                    ("wollte", &[]),
+                    ("kurs", &[]),
+                    ("mit", &[]),
+                    ("teilen", &[]),
+                ],
+            ),
+            false,
+        );
+        t.add(segment("seg_2", &[("Kurs", &[]), ("mieten", &[])]), true);
+        assert!(t.changed("kurs mit teilen", "Kurs mieten", Some("seg_2")));
+        t.add(segment("seg_3", &[("kurz", &[]), ("mitteilen", &[])]), true);
+        assert!(t.changed("Kurs mieten", "kurz mitteilen", Some("seg_3")));
+        let back = t.take();
+        assert_eq!(
+            back.iter().map(|f| f.segments[0].as_str()).collect::<Vec<_>>(),
+            vec!["seg_1", "seg_3"]
+        );
+        assert_eq!(back[0].text, "Ich wollte kurz mitteilen");
+        assert_eq!(
+            back[0].replacements,
+            vec![Replaced {
+                segment: "seg_1".into(),
+                start_word: 2,
+                end_word: 4,
+                by_segment: "seg_3".into()
+            }]
+        );
+        assert_eq!(back[1].text, "kurz mitteilen");
+
+        // Changed together with a word from elsewhere: not reported.
+        let mut t = Tracker::default();
+        t.add(segment("seg_1", &[("Das", &[]), ("ist", &[]), ("lager", &[])]), false);
+        t.add(segment("seg_2", &[("langer", &[])]), true);
+        assert!(t.changed("lager", "langer", Some("seg_2")));
+        assert!(t.changed("ist langer", "war lange", None));
+        let back = t.take();
+        assert_eq!(back.len(), 1);
+        assert_eq!(
+            (back[0].segments.clone(), back[0].text.as_str()),
+            (vec!["seg_1".to_string()], "Das war lange")
         );
     }
 
