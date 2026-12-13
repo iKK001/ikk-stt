@@ -8,9 +8,33 @@
 # %LOCALAPPDATA%\Programs\ikk-stt, adds a Start menu entry and lists the
 # app under Settings > Apps > Installed apps, from where it can be removed.
 # Settings and stored keys are not touched.
+#
+# With a token, for people who were given one, the build kept in the
+# maker's package store is installed in place of the public release. The
+# token is set in front of the same line:
+#
+#   $BettinaToken = '<token>'; irm https://raw.githubusercontent.com/iKK001/ikk-stt/main/install.ps1 | iex
+
+param(
+    # A token for the maker's package store; without it the public release.
+    # Run as above, the script takes the token from $BettinaToken instead.
+    [string]$Token = ''
+)
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+
+# The token set in front of the line. It is used for this one run and then
+# taken away, so that a later run in the same window installs the public
+# release again unless a token is set anew.
+if (-not $Token) {
+    $given = Get-Variable -Name BettinaToken -ValueOnly -ErrorAction SilentlyContinue
+    if ($given) {
+        $Token = [string]$given
+        Remove-Variable -Name BettinaToken -Scope Global -ErrorAction SilentlyContinue
+        Remove-Variable -Name BettinaToken -ErrorAction SilentlyContinue
+    }
+}
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 $repo    = 'iKK001/ikk-stt'
@@ -30,21 +54,46 @@ New-Item -ItemType Directory -Path $work | Out-Null
 try {
     $zip = Join-Path $work $asset
     Write-Host "Downloading $shown ..."
-    Invoke-WebRequest -Uri "$base/$asset" -OutFile $zip -UseBasicParsing
-
-    # The release publishes the zip's SHA-256 next to it.
-    $sumFile = Join-Path $work "$asset.sha256"
-    Invoke-WebRequest -Uri "$base/$asset.sha256" -OutFile $sumFile -UseBasicParsing
-    $expected = ((Get-Content $sumFile -Raw).Trim() -split '\s+')[0].ToLower()
+    if ($Token) {
+        # The build in the package store. The store gives a pass for the
+        # token, then the list of the newest build's files, then the file.
+        $store = 'ghcr.io'
+        $package = 'ikk001/bettina-builds'
+        $pair = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("iKK001:$Token"))
+        try {
+            $pass = Invoke-RestMethod -Uri "https://$store/token?service=$store&scope=repository:${package}:pull" -Headers @{ Authorization = "Basic $pair" }
+        } catch {
+            throw "The package store did not accept this token (it may be wrong, expired or withdrawn). Nothing was installed."
+        }
+        $bearer = @{ Authorization = "Bearer $($pass.token)" }
+        try {
+            $answer = Invoke-WebRequest -Uri "https://$store/v2/$package/manifests/latest" -Headers ($bearer + @{ Accept = 'application/vnd.oci.image.manifest.v1+json' }) -UseBasicParsing
+        } catch {
+            throw "No build was found in the package store with this token. Nothing was installed."
+        }
+        $text = $answer.Content
+        if ($text -is [byte[]]) { $text = [Text.Encoding]::UTF8.GetString($text) }
+        $file = ($text | ConvertFrom-Json).layers | Select-Object -First 1
+        if (-not $file) { throw "The package store holds no build. Nothing was installed." }
+        Invoke-WebRequest -Uri "https://$store/v2/$package/blobs/$($file.digest)" -Headers $bearer -OutFile $zip -UseBasicParsing
+        # The store names a file by its SHA-256: what came must have it.
+        $expected = ($file.digest -replace '^sha256:', '').ToLower()
+    } else {
+        Invoke-WebRequest -Uri "$base/$asset" -OutFile $zip -UseBasicParsing
+        # The release publishes the zip's SHA-256 next to it.
+        $sumFile = Join-Path $work "$asset.sha256"
+        Invoke-WebRequest -Uri "$base/$asset.sha256" -OutFile $sumFile -UseBasicParsing
+        $expected = ((Get-Content $sumFile -Raw).Trim() -split '\s+')[0].ToLower()
+    }
     $actual = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLower()
     if ($expected -ne $actual) {
-        throw "The download does not match its published SHA-256 (expected $expected, got $actual). Nothing was installed."
+        throw "The download does not match its SHA-256 (expected $expected, got $actual). Nothing was installed."
     }
 
     $fresh = Join-Path $work 'app'
     Expand-Archive -Path $zip -DestinationPath $fresh
     if (-not (Test-Path (Join-Path $fresh $exe))) {
-        throw "The release does not contain $exe. Nothing was installed."
+        throw "The download does not contain $exe. Nothing was installed."
     }
 
     # A running copy holds its files: close it first.
