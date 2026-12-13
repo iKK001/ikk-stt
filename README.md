@@ -1,4 +1,4 @@
-# Bettina (ikk-stt)
+# Bettina App
 
 Dictation for people with impaired speech on Windows: microphone audio →
 speech-to-text API (streaming or batch) → text at the blinking cursor of the

@@ -88,7 +88,7 @@ jobs:
           if (Test-Path THIRD_PARTY.md) { Copy-Item THIRD_PARTY.md $out }
           "${{ steps.version.outputs.label }}" | Set-Content "$out/VERSION.txt"
           @(
-            'Bettina (ikk-stt) ${{ steps.version.outputs.label }}, GNU Affero General Public License v3.0 or later.',
+            'Bettina App ${{ steps.version.outputs.label }}, GNU Affero General Public License v3.0 or later.',
             'Source of this build:',
             '${{ github.server_url }}/${{ github.repository }}/tree/${{ github.sha }}'
           ) | Set-Content "$out/SOURCE.txt"

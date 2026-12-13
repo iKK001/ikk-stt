@@ -1,4 +1,4 @@
-# Removes Bettina (ikk-stt) for the current user: the program folder, its Start
+# Removes Bettina App for the current user: the program folder, its Start
 # menu entry and its line under Settings > Apps > Installed apps (whose
 # "Uninstall" runs this script). Settings and stored keys stay (see the
 # last lines printed).

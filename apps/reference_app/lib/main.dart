@@ -4289,7 +4289,7 @@ class _HomeScreenState extends State<HomeScreen> {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        // White like the logo's own background, so the logo needs no tile.
+        // White like the icon's own tile, so the icon needs no frame.
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
         title: Text(_t['about']),
@@ -4300,8 +4300,7 @@ class _HomeScreenState extends State<HomeScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Who is behind the app: name, firm and logo, the logo's
-                // middle level with the middle of the lines beside it.
+                // The app itself: its name, its version and its icon.
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
@@ -4309,10 +4308,9 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(appName, style: Theme.of(context).textTheme.titleLarge),
+                          Text('$appName App', style: Theme.of(context).textTheme.titleLarge),
                           const SizedBox(height: 8),
-                          Text('Stephan Korner', style: text),
-                          Text('Ideen Kaffee', style: text),
+                          Text(_t.fmt('aboutVersion', {'v': a.coreVersion, 'b': a.buildNumber, 'd': a.buildDate}), style: text),
                         ],
                       ),
                     ),
@@ -4320,10 +4318,19 @@ class _HomeScreenState extends State<HomeScreen> {
                     // A little in from the dialog's right edge.
                     Padding(
                       padding: const EdgeInsets.only(right: 28),
-                      child: Image.asset('assets/icon/ikk_logo.png', height: 118, fit: BoxFit.contain),
+                      child: Image.asset('assets/icon/logo_white_bg.png', height: 96, fit: BoxFit.contain, semanticLabel: appName),
                     ),
                   ],
                 ),
+                const SizedBox(height: 8),
+                const Divider(),
+                const SizedBox(height: 8),
+                // Who made it, set apart from the app above: the firm is
+                // the maker, not the product.
+                Text(_t['aboutMaker'], style: head),
+                const SizedBox(height: 4),
+                Text('Stephan Korner', style: text),
+                Text('Ideen Kaffee', style: text),
                 const SizedBox(height: 16),
                 Text(_t['contact'], style: head),
                 const SizedBox(height: 4),
@@ -4338,8 +4345,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 20),
-                Text(_t.fmt('aboutVersion', {'v': a.coreVersion, 'b': a.buildNumber, 'd': a.buildDate}), style: text),
                 const SizedBox(height: 20),
                 Text('${_t['providers']} – ${_t['providersSpeech']}', style: head),
                 ...bullets(speech),

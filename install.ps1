@@ -1,4 +1,4 @@
-# Installs or updates Bettina (ikk-stt) for the current user (no administrator
+# Installs or updates Bettina App for the current user (no administrator
 # rights needed). Run it again to update. AGPL-3.0-or-later.
 #
 #   irm https://raw.githubusercontent.com/iKK001/ikk-stt/main/install.ps1 | iex
