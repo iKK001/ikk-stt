@@ -163,7 +163,8 @@ try {
         if (Test-Path $refresh) { & $refresh -show }
     } catch { }
     Write-Host ""
-    Write-Host "$shown$version is installed in $target"
+    $from = if ($Token) { ' (the build from the package store)' } else { '' }
+    Write-Host "$shown$version is installed in $target$from"
     Write-Host "Start it from the Start menu ($shown), or run:"
     Write-Host "  & '$(Join-Path $target $exe)'"
     Write-Host "To remove it: Settings > Apps > Installed apps > $shown > Uninstall, or run:"
