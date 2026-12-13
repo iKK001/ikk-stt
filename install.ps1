@@ -97,6 +97,22 @@ try {
         Set-ItemProperty -Path $key -Name NoModify -Value 1 -Type DWord
         Set-ItemProperty -Path $key -Name NoRepair -Value 1 -Type DWord
     }
+
+    # Windows keeps the icons of the programs it has shown. After an update
+    # that brings a new icon, the Start menu and a pinned taskbar entry
+    # would go on showing the former one: have the shell read them again.
+    # Nothing of the installation depends on it.
+    try {
+        $signature = '[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern void SHChangeNotify(int eventId, uint flags, string item1, IntPtr item2); [DllImport("shell32.dll")] public static extern void SHChangeNotify(int eventId, uint flags, IntPtr item1, IntPtr item2);'
+        $shellIcons = Add-Type -Namespace IkkStt -Name ShellIcons -MemberDefinition $signature -PassThru
+        # SHCNE_UPDATEITEM with SHCNF_PATHW: this file has changed.
+        $shellIcons::SHChangeNotify(0x00002000, 0x0005, [string](Join-Path $target $exe), [IntPtr]::Zero)
+        $shellIcons::SHChangeNotify(0x00002000, 0x0005, [string]$link, [IntPtr]::Zero)
+        # SHCNE_ASSOCCHANGED: icons may have changed, drop the kept ones.
+        $shellIcons::SHChangeNotify(0x08000000, 0x0000, [IntPtr]::Zero, [IntPtr]::Zero)
+        $refresh = Join-Path $env:SystemRoot 'System32\ie4uinit.exe'
+        if (Test-Path $refresh) { & $refresh -show }
+    } catch { }
     Write-Host ""
     Write-Host "$shown$version is installed in $target"
     Write-Host "Start it from the Start menu ($shown), or run:"
