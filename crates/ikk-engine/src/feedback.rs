@@ -8,10 +8,10 @@
 //! stood in the program in front and what stands there now. The words of
 //! the old text are looked for in the segments (the last place they stand
 //! wins, compared without case and signs) and replaced there; the
-//! segment's text as it then reads goes back, once, a while after the
-//! last change ([`Tracker::take`]) — a service takes one correction for
-//! a segment. A segment nothing was changed in is never reported:
-//! nobody said that its text is right.
+//! segment's text itself goes back as it stands in the field when the
+//! person leaves it (`trail`); what is kept here says which words were
+//! said again ([`Tracker::settle`]), which segments were changed together
+//! ([`Tracker::joined`]), and what a part said again says.
 
 use std::time::{Duration, Instant};
 
@@ -277,7 +277,63 @@ impl Tracker {
         }
     }
 
+    /// The segments a correction tool changed together (they go back as
+    /// one text).
+    pub fn joined(&self) -> Vec<Vec<String>> {
+        self.units
+            .iter()
+            .filter(|u| !u.sent && !u.said_again && u.ids.len() > 1)
+            .map(|u| u.ids.clone())
+            .collect()
+    }
+
+    /// The segments `ids` go back now with their text from the field:
+    /// which of their words were said again, and the parts said again
+    /// into them, each with its own text (a part said again anew or
+    /// changed together with other words is not reported, see
+    /// [`Tracker::changed`]). Nothing of them goes back a second time.
+    pub fn settle(&mut self, ids: &[String]) -> (Vec<Replaced>, Vec<Feedback>) {
+        let mut replacements = Vec::new();
+        for u in self
+            .units
+            .iter_mut()
+            .filter(|u| !u.sent && !u.said_again && u.ids.iter().any(|id| ids.contains(id)))
+        {
+            u.sent = true;
+            replacements.append(&mut u.replacements);
+        }
+        let by: Vec<String> = replacements.iter().map(|r| r.by_segment.clone()).collect();
+        let parts = self
+            .units
+            .iter_mut()
+            .filter(|u| u.said_again && !u.sent && u.ids.first().is_some_and(|id| by.contains(id)))
+            .filter_map(|u| {
+                u.sent = true;
+                u.changed.then(|| Feedback {
+                    segments: u.ids.clone(),
+                    text: u.tokens.iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" "),
+                    store: true,
+                    replacements: Vec::new(),
+                })
+            })
+            .collect();
+        (replacements, parts)
+    }
+
+    /// Segments whose text could not be told in the field: nothing goes
+    /// back for them.
+    pub fn drop_segments(&mut self, ids: &[String]) {
+        for u in self
+            .units
+            .iter_mut()
+            .filter(|u| !u.said_again && u.ids.iter().any(|id| ids.contains(id)))
+        {
+            u.sent = true;
+        }
+    }
+
     /// What is ready to go back: every changed text not reported yet.
+    #[cfg(test)]
     pub fn take(&mut self) -> Vec<Feedback> {
         self.units
             .iter_mut()

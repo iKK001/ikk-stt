@@ -151,6 +151,24 @@ pub fn selection_around(before: usize, after: usize) -> Option<(String, String, 
     platform::selection_around(before, after)
 }
 
+/// Hold the focused text field, so that what was dictated into it can be
+/// followed until the person leaves it: the id to read it with. `None`
+/// for a password field and for one that does not give its text. Only
+/// this computer ever sees what is read.
+pub fn field_hold() -> Option<u64> {
+    platform::field_hold()
+}
+
+/// The whole text of a held field now, also when it has lost the focus.
+pub fn field_read(id: u64) -> crate::FieldRead {
+    platform::field_read(id)
+}
+
+/// The field is no longer needed.
+pub fn field_release(id: u64) {
+    platform::field_release(id)
+}
+
 pub fn clipboard_text() -> Option<String> {
     arboard::Clipboard::new().ok()?.get_text().ok()
 }

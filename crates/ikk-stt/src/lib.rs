@@ -514,6 +514,11 @@ pub trait Provider: Send + Sync {
     async fn feedback(&self, _cfg: &SessionConfig, _feedback: Feedback) -> Result<(), SttError> {
         Err(SttError::Unsupported)
     }
+
+    /// The person no longer lets the text go back: whatever the service
+    /// keeps open for it (a connection on which the service may keep
+    /// what it hears) ends now, before the next dictation.
+    fn end_feedback(&self) {}
 }
 
 /// Whether `text` is written in the script of `language` (ISO-639-3).

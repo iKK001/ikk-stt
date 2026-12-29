@@ -145,6 +145,11 @@ impl FfiEngine {
         let feedback: ikk_stt::Feedback = serde_json::from_str(feedback_json).map_err(|e| e.to_string())?;
         self.send(EngineCommand::Feedback(feedback))
     }
+    /// The report switch as the settings say now (`text.report_corrections`):
+    /// off stops what goes back to the speech service at once.
+    pub fn set_report(&self, on: bool) -> Result<(), String> {
+        self.send(EngineCommand::SetReport(on))
+    }
     /// The correction button: correct the range chosen in the settings
     /// with the corrector chosen there.
     pub fn correct_now(&self, settings_json: &str) -> Result<(), String> {

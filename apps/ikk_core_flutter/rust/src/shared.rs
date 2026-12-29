@@ -214,6 +214,10 @@ impl Shared {
             }
             *s = Some(json.to_string());
         }
+        // The report switch acts at once, not only at the next dictation.
+        let report =
+            serde_json::from_str::<serde_json::Value>(json).is_ok_and(|j| j["text"]["report_corrections"] == true);
+        let _ = self.engine.set_report(report);
         // The correction button shows the range it corrects.
         if let Ok(range) = ikk_ffi::engine::FfiEngine::correction_range(json) {
             ikk_overlay::set_range_mode(ikk_overlay::RangeMode::parse(&range));

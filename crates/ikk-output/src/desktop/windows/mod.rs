@@ -6,9 +6,12 @@
 //! then integrity (an elevated window may offer a TextPattern yet receive
 //! nothing), then password field, then capabilities.
 
+pub mod field;
 pub mod integrity;
 pub mod sendinput;
 pub mod uia;
+
+pub use field::{field_hold, field_read, field_release};
 
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::thread::sleep;

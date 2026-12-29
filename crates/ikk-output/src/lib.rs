@@ -155,6 +155,18 @@ impl Chord {
     }
 }
 
+/// What a held text field holds now (see `desktop::field_hold`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FieldRead {
+    /// Its whole text (line ends as `\n`), and whether it still has the
+    /// keyboard focus.
+    Text { text: String, focused: bool },
+    /// The field no longer exists (its window closed).
+    Gone,
+    /// It exists but did not answer this time.
+    Unreadable,
+}
+
 pub trait TextSink: Send {
     fn access_level(&self) -> AccessLevel;
     /// Inspect the focused target. Must be cheap and must not hang: desktop

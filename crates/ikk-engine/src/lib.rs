@@ -23,6 +23,7 @@
 mod commands;
 pub mod config;
 mod feedback;
+mod trail;
 pub mod training;
 
 use std::collections::HashMap;
@@ -34,7 +35,7 @@ use ikk_audio::{Capture, CaptureConfig, PIPELINE_SAMPLE_RATE_HZ};
 use ikk_commands::Intent;
 use ikk_consent::{recipient_for, ConsentState, Decision, Recipient};
 use ikk_output::live::LiveTyper;
-use ikk_output::{OutputError, TargetStatus, TextSink, Verification};
+use ikk_output::{FieldRead, OutputError, TargetStatus, TextSink, Verification};
 use ikk_stt::{
     open_session, ProviderId, ProviderRegistry, Secret, SessionConfig, StreamingSession, TextCorrector, TranscriptEvent,
 };
@@ -143,9 +144,13 @@ pub struct StartConfig {
     pub report: bool,
 }
 
-/// What the person changed goes back to the speech service this long
-/// after the last change.
-const FEEDBACK_SETTLE: Duration = Duration::from_secs(20);
+/// How often a field that was dictated into is read while something of
+/// it is still to go back.
+const TRAIL_EVERY: Duration = Duration::from_secs(1);
+/// A segment goes back this long after it was typed at the latest, also
+/// while the person is still in the field (a service forgets a segment
+/// five minutes after its connection's last use).
+const TRAIL_LATEST: Duration = Duration::from_secs(240);
 
 /// The correction button's provider call gets this long; dictated words
 /// wait meanwhile, so it is short.
@@ -312,6 +317,10 @@ pub enum EngineCommand {
     /// the last dictation, where the service learns from it; answered
     /// with [`EngineEvent::FeedbackResult`].
     Feedback(ikk_stt::Feedback),
+    /// The switch that lets corrections go back to the speech service,
+    /// as the settings say now. Off: nothing more goes back, also nothing
+    /// of a dictation before, and what a service keeps open for it ends.
+    SetReport(bool),
     /// Offline voice commands on (trained words + what to start with) or off.
     SetVoiceCommands(Option<Box<VoiceSetup>>),
     /// The corrector answered for the segments `from` ..= `through`.
@@ -341,7 +350,8 @@ pub enum EngineCommand {
     /// Internal: the spoken replacement has settled (or timed out).
     ReplaceTick(u64),
     /// Internal: no change for a while; what was changed goes back.
-    FeedbackTick(u64),
+    /// Read the fields dictated into (see [`trail`]).
+    TrailTick,
     /// Word suggestions: read the selection in the app in front and ask
     /// the text model what else may have been said there.
     SuggestWords(CorrectRequest),
@@ -556,8 +566,16 @@ pub struct Engine {
     /// See [`StartConfig::report`]: the segments of the service with
     /// what was changed in them.
     report: bool,
+    /// The report switch as the settings say now (see
+    /// [`EngineCommand::SetReport`]); nothing goes back while it is off.
+    report_allowed: bool,
     feedback: feedback::Tracker,
     feedback_generation: u64,
+    /// The fields dictated into, followed until the person leaves them.
+    trails: Vec<trail::Trail>,
+    /// The field the running dictation types into (its id), if it is followed.
+    trail_field: Option<u64>,
+    trail_tick_pending: bool,
     /// The segment a part said again gave (replace by voice).
     said_again: Option<String>,
     /// The session settings of the last dictation: where feedback goes.
@@ -623,6 +641,8 @@ pub struct Engine {
     /// The range a corrector is working on begins a sentence (`None`:
     /// cannot be told), and the language its first word is looked up in.
     range_at_start: Option<bool>,
+    /// The word choices on offer are the speech service's own.
+    choice_from_service: bool,
     range_language: String,
     /// Word suggestions on offer: the marked part as it was read, and
     /// whether a host holds it (the pick then goes back as `HostReplace`).
@@ -654,8 +674,12 @@ impl Engine {
             output_mode: OutputMode::Inject,
             review: false,
             report: false,
+            report_allowed: false,
             feedback: feedback::Tracker::default(),
             feedback_generation: 0,
+            trails: Vec::new(),
+            trail_field: None,
+            trail_tick_pending: false,
             said_again: None,
             last_session: None,
             session_text: String::new(),
@@ -690,6 +714,7 @@ impl Engine {
             voice_stopped: false,
             language: String::new(),
             range_at_start: None,
+            choice_from_service: false,
             range_language: String::new(),
             choice_original: None,
             choice_host: false,
@@ -719,6 +744,7 @@ impl Engine {
                 cmd = commands.recv() => match cmd {
                     None | Some(EngineCommand::Shutdown) => {
                         self.stop().await;
+                        self.trails_at_exit().await;
                         break;
                     }
                     Some(cmd) => {
@@ -891,12 +917,8 @@ impl Engine {
                 self.word_choices_ready(original, bounds, result).await;
                 Ok(())
             }
-            EngineCommand::FeedbackTick(generation) => {
-                if generation == self.feedback_generation {
-                    for feedback in self.feedback.take() {
-                        self.send_feedback(feedback).await;
-                    }
-                }
+            EngineCommand::TrailTick => {
+                self.trail_tick().await;
                 Ok(())
             }
             EngineCommand::InsertText(text) => {
@@ -905,6 +927,10 @@ impl Engine {
             }
             EngineCommand::Feedback(feedback) => {
                 self.send_feedback(feedback).await;
+                Ok(())
+            }
+            EngineCommand::SetReport(on) => {
+                self.set_report(on);
                 Ok(())
             }
             EngineCommand::ApplyChoice(text) => {
@@ -1320,6 +1346,7 @@ impl Engine {
         });
         self.review = cfg.review;
         // With review the shell reports what the person accepted itself.
+        self.report_allowed = cfg.report || cfg.review;
         self.report = cfg.report && !cfg.review;
         if cfg.review {
             // Nothing is typed: no target is needed yet.
@@ -1327,6 +1354,7 @@ impl Engine {
         } else {
             self.decide_output_mode().await?;
         }
+        self.follow_field().await;
 
         // Our session stream takes over from the voice listener. Providers
         // with their own microphone run next to it (Windows and macOS let
@@ -1483,6 +1511,7 @@ impl Engine {
     async fn on_transcript(&mut self, ev: TranscriptEvent) {
         match ev {
             TranscriptEvent::Final(text) => {
+                let heard = text.clone();
                 self.diag.finals += 1;
                 self.diag.final_chars += text.chars().count();
                 // Dictated text only at debug level, for test sessions.
@@ -1572,6 +1601,7 @@ impl Engine {
                     };
                     let _ = self.emit_text(&with_space).await;
                     self.note_piece(&with_space);
+                    self.note_typed(&heard, &with_space);
                     let _ = self
                         .events
                         .send(EngineEvent::Transcript(TranscriptEvent::Final(
@@ -1601,13 +1631,7 @@ impl Engine {
                 }
             }
             TranscriptEvent::Segment(info) => {
-                if self.report {
-                    let said_again = self.replace.is_some();
-                    if said_again {
-                        self.said_again = Some(info.id.clone());
-                    }
-                    self.feedback.add(info.clone(), said_again);
-                }
+                self.note_segment(&info);
                 let _ = self
                     .events
                     .send(EngineEvent::Transcript(TranscriptEvent::Segment(info)))
@@ -1754,6 +1778,7 @@ impl Engine {
             for ev in late {
                 match ev {
                     TranscriptEvent::Final(t) => {
+                        let heard = t.clone();
                         let mut t = ikk_text::process(&self.text_cfg, &t);
                         if t.is_empty() || self.discard_pending {
                             continue;
@@ -1795,11 +1820,19 @@ impl Engine {
                             format!(" {t}")
                         };
                         let _ = self.emit_text(&with_space).await;
+                        self.note_typed(&heard, &with_space);
                         let _ = self
                             .events
                             .send(EngineEvent::Transcript(TranscriptEvent::Final(
                                 with_space.trim().to_string(),
                             )))
+                            .await;
+                    }
+                    TranscriptEvent::Segment(info) => {
+                        self.note_segment(&info);
+                        let _ = self
+                            .events
+                            .send(EngineEvent::Transcript(TranscriptEvent::Segment(info)))
                             .await;
                     }
                     TranscriptEvent::Refined { segments, text } if !self.discard_pending => {
@@ -2308,10 +2341,12 @@ impl Engine {
             None => probed.as_deref().and_then(sentence_start),
         };
         self.range_language = req.language.clone();
+        self.choice_from_service = false;
         if from_service {
             let choices = self.feedback.alternatives(&original);
             if !choices.is_empty() {
                 info!(found = choices.len(), "word suggestions from the speech service");
+                self.choice_from_service = true;
                 self.word_choices_ready(original, bounds, Ok(choices)).await;
                 return;
             }
@@ -2416,7 +2451,15 @@ impl Engine {
         }
         self.hold = Some(String::new());
         self.correcting = Some(CorrectionRange::Selection);
-        let text = shape_correction(&original, &text, self.range_at_start.take(), &self.range_language);
+        // The service's own suggestions go in as it wrote them (it knows a
+        // noun from a verb); others are shaped to the place.
+        let at_start = self.range_at_start.take();
+        let text = if std::mem::take(&mut self.choice_from_service) {
+            let (lead, _, trail) = split_edges(&original);
+            format!("{lead}{}{trail}", text.trim())
+        } else {
+            shape_correction(&original, &text, at_start, &self.range_language)
+        };
         let chars = text.chars().count();
         let picked = text.clone();
         let pasted = if std::mem::take(&mut self.choice_host) {
@@ -2571,25 +2614,224 @@ impl Engine {
         }
     }
 
-    /// A correction tool put `to` where `from` stood: noted for the
-    /// service, and sent a while after the last change (a service takes
-    /// one correction for a segment, so changes are gathered first).
-    fn note_change(&mut self, from: &str, to: &str, by_segment: Option<String>) {
-        if !self.report || !self.feedback.changed(from, to, by_segment.as_deref()) {
+    /// A segment the service named: its words for the correction tools,
+    /// and its name for the piece typed for it in the field.
+    fn note_segment(&mut self, info: &ikk_stt::SegmentInfo) {
+        if !self.report {
             return;
         }
-        self.feedback_generation += 1;
-        let (generation, tx) = (self.feedback_generation, self.self_tx.clone());
+        let said_again = self.replace.is_some();
+        if said_again {
+            self.said_again = Some(info.id.clone());
+        } else if let Some(trail) = self
+            .trail_field
+            .and_then(|f| self.trails.iter_mut().find(|t| t.field == f))
+        {
+            trail.name(&info.id, &info.text);
+        }
+        self.feedback.add(info.clone(), said_again);
+    }
+
+    /// A piece went into the field for what the service heard.
+    fn note_typed(&mut self, heard: &str, typed: &str) {
+        if !self.report || self.output_mode != OutputMode::Inject {
+            return;
+        }
+        if let Some(trail) = self
+            .trail_field
+            .and_then(|f| self.trails.iter_mut().find(|t| t.field == f))
+        {
+            trail.typed(heard, typed);
+            self.schedule_trail_tick();
+        }
+    }
+
+    /// The dictation starts: the focused field is followed (the field of
+    /// the dictation before, when the person is still in it).
+    async fn follow_field(&mut self) {
+        self.trail_field = None;
+        if !self.report || self.output_mode != OutputMode::Inject {
+            return;
+        }
+        if let Some(last) = self.trails.last().map(|t| t.field) {
+            if let FieldRead::Text { text, focused: true } = fields::read(last).await {
+                if let Some(trail) = self.trails.last_mut() {
+                    trail.observe(&text);
+                }
+                self.trail_field = Some(last);
+                return;
+            }
+        }
+        let Some(field) = fields::hold().await else {
+            info!("the field cannot be read: nothing of this dictation goes back");
+            return;
+        };
+        match fields::read(field).await {
+            FieldRead::Text { text, .. } => {
+                self.trails.push(trail::Trail::new(field, &text));
+                self.trail_field = Some(field);
+                self.schedule_trail_tick();
+            }
+            _ => fields::release(field),
+        }
+    }
+
+    fn schedule_trail_tick(&mut self) {
+        if self.trail_tick_pending {
+            return;
+        }
+        self.trail_tick_pending = true;
+        let tx = self.self_tx.clone();
         tokio::spawn(async move {
-            tokio::time::sleep(FEEDBACK_SETTLE).await;
-            let _ = tx.send(EngineCommand::FeedbackTick(generation)).await;
+            tokio::time::sleep(TRAIL_EVERY).await;
+            let _ = tx.send(EngineCommand::TrailTick).await;
         });
+    }
+
+    /// Every followed field is read: a segment goes back when the person
+    /// has left its field (or emptied it, or closed it), or once it is
+    /// [`TRAIL_LATEST`] old.
+    async fn trail_tick(&mut self) {
+        self.trail_tick_pending = false;
+        let mut left_current = false;
+        for i in (0..self.trails.len()).rev() {
+            let field = self.trails[i].field;
+            let leave = match fields::read(field).await {
+                FieldRead::Text { text, focused } => {
+                    self.trails[i].observe(&text);
+                    !focused || self.trails[i].emptied
+                }
+                FieldRead::Gone => true,
+                FieldRead::Unreadable => false,
+            };
+            for ids in self.feedback.joined() {
+                self.trails[i].join(&ids);
+            }
+            let ready = self.trails[i].take(leave, TRAIL_LATEST);
+            let given_up = self.trails[i].given_up();
+            self.feedback.drop_segments(&given_up);
+            for r in ready {
+                self.report_ready(r).await;
+            }
+            let current = self.trail_field == Some(field);
+            if leave || (!current && !self.trails[i].open()) {
+                if current {
+                    self.trail_field = None;
+                    left_current = true;
+                }
+                fields::release(field);
+                self.trails.remove(i);
+            }
+        }
+        // The person went on dictating in another field.
+        if left_current && self.state == EngineState::Listening {
+            self.follow_field().await;
+        }
+        if self.trails.iter().any(|t| t.open()) || self.trail_field.is_some() && self.state == EngineState::Listening {
+            self.schedule_trail_tick();
+        }
+    }
+
+    /// A segment's text as the person left it in the field goes back, with
+    /// what the correction tools know of it.
+    async fn report_ready(&mut self, ready: trail::Ready) {
+        if !self.report_allowed {
+            return;
+        }
+        let (replacements, parts) = self.feedback.settle(&ready.ids);
+        self.send_feedback(ikk_stt::Feedback {
+            segments: ready.ids,
+            text: ready.text,
+            store: true,
+            replacements,
+        })
+        .await;
+        for part in parts {
+            self.send_feedback(part).await;
+        }
+    }
+
+    /// The app closes: what is still open goes back as the fields were
+    /// last read, and is waited for a little.
+    async fn trails_at_exit(&mut self) {
+        let mut sends = Vec::new();
+        for mut t in std::mem::take(&mut self.trails) {
+            for ids in self.feedback.joined() {
+                t.join(&ids);
+            }
+            for r in t.take(true, Duration::ZERO) {
+                if !self.report_allowed {
+                    continue;
+                }
+                let (replacements, parts) = self.feedback.settle(&r.ids);
+                sends.push(ikk_stt::Feedback {
+                    segments: r.ids,
+                    text: r.text,
+                    store: true,
+                    replacements,
+                });
+                sends.extend(parts);
+            }
+            fields::release(t.field);
+        }
+        let target = self
+            .last_session
+            .clone()
+            .and_then(|cfg| self.registry.get(&cfg.provider).map(|p| (p, cfg)));
+        if let Some((provider, cfg)) = target {
+            for f in sends {
+                let _ = tokio::time::timeout(Duration::from_secs(2), provider.feedback(&cfg, f)).await;
+            }
+        }
+    }
+
+    /// A correction tool put `to` where `from` stood: noted for the
+    /// service (which words were said again, which segments were changed
+    /// together); the text itself goes back from the field.
+    fn note_change(&mut self, from: &str, to: &str, by_segment: Option<String>) {
+        if self.report {
+            self.feedback.changed(from, to, by_segment.as_deref());
+        }
+    }
+
+    /// The report switch changed in the settings. Off acts at once: what
+    /// was gathered is dropped, a pending send finds nothing, and every
+    /// service ends what it keeps open for the text that goes back.
+    fn set_report(&mut self, on: bool) {
+        self.report_allowed = on;
+        if on {
+            return;
+        }
+        self.report = false;
+        self.feedback = feedback::Tracker::default();
+        self.feedback_generation += 1;
+        for trail in self.trails.drain(..) {
+            fields::release(trail.field);
+        }
+        self.trail_field = None;
+        for id in self.registry.ids() {
+            if let Some(provider) = self.registry.get(&id) {
+                provider.end_feedback();
+            }
+        }
     }
 
     /// The accepted text goes to the speech service of the last dictation
     /// (see [`ikk_stt::Provider::feedback`]); the answer comes as an event.
     async fn send_feedback(&mut self, feedback: ikk_stt::Feedback) {
         let segments = feedback.segments.clone();
+        if !self.report_allowed {
+            warn!("feedback dropped: the report switch is off");
+            let _ = self
+                .events
+                .send(EngineEvent::FeedbackResult {
+                    segments,
+                    ok: false,
+                    message: "the report switch is off".into(),
+                })
+                .await;
+            return;
+        }
         let target = self
             .last_session
             .clone()
@@ -2833,10 +3075,15 @@ fn shape_replacement(original: &str, spoken: &str, at_start: Option<bool>, langu
             }
         }
     }
-    // A full stop the recogniser added to a short replacement goes when
-    // the replaced text had none.
-    if text.ends_with('.') && !orig.ends_with(|c: char| ".,;:!?".contains(c)) && text.split_whitespace().count() <= 3 {
-        text.pop();
+    // The sign that ends a sentence, which the recogniser puts behind
+    // whatever it heard, goes when the replaced text ended with none: the
+    // words go into a sentence (a whole sentence said again in the middle
+    // of one gave a full stop there, and words before a full stop two).
+    if !orig.ends_with(|c: char| ".,;:!?…".contains(c)) {
+        while text.ends_with(['.', '!', '?', '…']) && !text.ends_with("...") {
+            text.pop();
+        }
+        text = text.trim_end().to_string();
     }
     let last_orig = orig.chars().next_back();
     let last_new = text.chars().next_back();
@@ -3221,4 +3468,25 @@ pub fn select_first(first: SelectFirst) -> Result<(), String> {
 /// click); read what stands in front of it before the range is selected.
 pub fn note_range_context() {
     range_keys::note_context_at_cursor();
+}
+
+/// The text fields dictated into, read through the accessibility
+/// interface (`ikk_output::desktop`).
+mod fields {
+    use ikk_output::FieldRead;
+
+    pub async fn hold() -> Option<u64> {
+        tokio::task::spawn_blocking(ikk_output::desktop::field_hold)
+            .await
+            .ok()
+            .flatten()
+    }
+    pub async fn read(id: u64) -> FieldRead {
+        tokio::task::spawn_blocking(move || ikk_output::desktop::field_read(id))
+            .await
+            .unwrap_or(FieldRead::Unreadable)
+    }
+    pub fn release(id: u64) {
+        ikk_output::desktop::field_release(id)
+    }
 }

@@ -69,7 +69,13 @@ impl Provider for FakeProvider {
         let (tx, rx) = mpsc::channel(64);
         Ok(Box::new(FakeSession { pushed: 0, tx, rx }))
     }
+    fn end_feedback(&self) {
+        FEEDBACK_ENDED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
 }
+
+/// How often a service was told that nothing more goes back.
+static FEEDBACK_ENDED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// Capture fed by the test through a channel.
 struct FakeCapture {
@@ -1346,4 +1352,59 @@ fn earlier_dictations_are_kept_up_to_a_length() {
     keep_earlier(&mut earlier, "Bis bald.", 20);
     assert_eq!(earlier, "us Zürich. Bis bald.");
     assert_eq!(earlier.chars().count(), 20);
+}
+
+/// The report switch turned off acts at once (found in a test on 2026-12-29):
+/// nothing more goes back, and the services end what they keep open.
+#[tokio::test]
+async fn turned_off_the_report_switch_stops_all_feedback_at_once() {
+    let Rig { mut handle, .. } = rig(TargetStatus::Injectable(AccessLevel::BasicTyping), true);
+    let ended = FEEDBACK_ENDED.load(std::sync::atomic::Ordering::SeqCst);
+    handle.send(EngineCommand::SetReport(false)).await;
+    handle
+        .send(EngineCommand::Feedback(Feedback {
+            segments: vec!["seg_1".into()],
+            text: "eins".into(),
+            store: true,
+            replacements: Vec::new(),
+        }))
+        .await;
+    let evs = collect(
+        &mut handle,
+        |e| matches!(e, EngineEvent::FeedbackResult { .. }),
+        Duration::from_secs(2),
+    )
+    .await;
+    let Some(EngineEvent::FeedbackResult { ok, message, .. }) = evs.last() else {
+        panic!("{evs:?}")
+    };
+    assert!(!ok);
+    assert!(message.contains("switch is off"), "{message}");
+    assert!(FEEDBACK_ENDED.load(std::sync::atomic::Ordering::SeqCst) > ended);
+    handle.shutdown().await;
+}
+
+/// Found in a test on 2026-12-29: a whole sentence said again over a few
+/// words inside a sentence went in with its full stop.
+#[test]
+fn a_sentence_said_again_inside_a_sentence_goes_in_without_its_full_stop() {
+    let said = "Sehr gerne nochmal etwas super gerne probieren.";
+    assert_eq!(
+        shape_replacement(" gerne noch mal ", said, Some(false), "deu"),
+        " sehr gerne nochmal etwas super gerne probieren "
+    );
+    assert_eq!(
+        shape_replacement(" gerne noch mal ", said, None, "deu"),
+        " sehr gerne nochmal etwas super gerne probieren "
+    );
+    // Words in front of a full stop: one full stop.
+    assert_eq!(
+        shape_replacement(" wirklich", "Überhaupt so.", Some(false), "deu"),
+        " überhaupt so"
+    );
+    // A replaced text that ended a sentence keeps its sign.
+    assert_eq!(
+        shape_replacement("probieren.", "versuchen", Some(false), "deu"),
+        "versuchen."
+    );
 }
