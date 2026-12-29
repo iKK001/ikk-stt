@@ -28,13 +28,17 @@ if (Test-Path $target) {
     Write-Host "$shown is not installed in $target"
 }
 
-# The Start menu entry, under the shown name or the project's (older versions).
-foreach ($entry in @($shown, $name)) {
-    $link = Join-Path ([Environment]::GetFolderPath('Programs')) "$entry.lnk"
-    if (Test-Path $link) {
-        Remove-Item -Path $link -Force
-        Write-Host "Removed the Start menu entry"
-    }
+# The Start menu entry: every entry that starts this program file, so that
+# one an earlier version made under another name goes as well.
+$program = Join-Path $target $exe
+$shell = New-Object -ComObject WScript.Shell
+Get-ChildItem -Path ([Environment]::GetFolderPath('Programs')) -Filter '*.lnk' -File -ErrorAction SilentlyContinue | ForEach-Object {
+    try {
+        if ($shell.CreateShortcut($_.FullName).TargetPath -eq $program) {
+            Remove-Item -Path $_.FullName -Force
+            Write-Host "Removed the Start menu entry"
+        }
+    } catch { }
 }
 
 $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$name"

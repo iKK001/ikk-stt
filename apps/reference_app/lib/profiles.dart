@@ -109,6 +109,24 @@ class Profiles {
     }
   }
 
+  /// A profile the program brings along that an earlier version had under
+  /// another id ([spec] names that id and the title of then under `was`):
+  /// the profile takes the new id where it stands, and the new title when
+  /// it still has the one of then. Everything in it stays, and it stays
+  /// the active one when it was. The former id when this was done (the
+  /// caller moves what it keeps under the id), else null.
+  String? renameAdded(Map<String, dynamic>? spec) {
+    final was = spec?['was'];
+    if (spec == null || was is! Map || byId(spec['id'] as String) != null) return null;
+    final former = was['id'];
+    final p = former is String ? byId(former) : null;
+    if (p == null) return null;
+    if (p['title'] == was['title']) p['title'] = spec['title'];
+    p['id'] = spec['id'];
+    if (activeId == former) _section['active'] = spec['id'];
+    return former as String;
+  }
+
   /// A profile the program brings along ([spec], see `addedProfile`): made
   /// once from Default's sections with the impaired-voice preset and the
   /// values of [spec] laid over it; not activated. It is made again when

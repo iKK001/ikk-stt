@@ -135,4 +135,39 @@ void main() {
     expect(vad['refine'], isFalse);
     expect(vad['silence_duration_ms'], 4000);
   });
+
+  test('a profile the program brings along takes a new id and title where it stands', () {
+    final p = fresh();
+    final old = <String, dynamic>{'id': 'own_1', 'title': 'Own 1', 'provider': 'elevenlabs'};
+    final spec = <String, dynamic>{
+      ...old,
+      'id': 'other_1',
+      'title': 'Other 1',
+      'was': {'id': 'own_1', 'title': 'Own 1'},
+    };
+    // Nothing to rename on a first start: the profile is made under the new id.
+    expect(fresh().renameAdded(spec), isNull);
+    expect(p.renameAdded(old), isNull);
+    expect(p.ensureAdded(old), isTrue);
+    // What the person changed in it stays, and it stays the active one.
+    (p.byId('own_1')!['sound'] as Map)['marked'] = true;
+    p.activate('own_1');
+    final places = p.list.map((q) => q['id']).toList();
+    expect(p.renameAdded(spec), 'own_1');
+    expect(p.byId('own_1'), isNull);
+    expect(p.activeId, 'other_1');
+    expect(p.byId('other_1')!['title'], 'Other 1');
+    expect((p.byId('other_1')!['sound'] as Map)['marked'], isTrue);
+    expect(p.list.map((q) => q['id']).toList(), [for (final id in places) id == 'own_1' ? 'other_1' : id]);
+    // Done once: afterwards neither renamed nor made a second time.
+    expect(p.renameAdded(spec), isNull);
+    expect(p.ensureAdded(spec), isFalse);
+    expect(p.list.where((q) => q['id'] == 'other_1').length, 1);
+    // A title the person gave it is kept.
+    final q = fresh();
+    q.ensureAdded(old);
+    q.byId('own_1')!['title'] = 'Mine';
+    expect(q.renameAdded(spec), 'own_1');
+    expect(q.byId('other_1')!['title'], 'Mine');
+  });
 }

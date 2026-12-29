@@ -111,15 +111,21 @@ try {
     New-Item -ItemType Directory -Path (Split-Path $target) -Force | Out-Null
     Move-Item -Path $fresh -Destination $target
 
-    # Start menu entry.
+    # Start menu entry. An entry an earlier version made under another
+    # name starts the same program file: it goes, so that one entry is left.
     $programs = [Environment]::GetFolderPath('Programs')
     $link = Join-Path $programs "$shown.lnk"
-    # The entry of versions that showed the project's name.
-    $oldLink = Join-Path $programs "$name.lnk"
-    if (Test-Path $oldLink) { Remove-Item -Path $oldLink -Force }
+    $program = Join-Path $target $exe
     $shell = New-Object -ComObject WScript.Shell
+    Get-ChildItem -Path $programs -Filter '*.lnk' -File -ErrorAction SilentlyContinue | ForEach-Object {
+        try {
+            if ($_.FullName -ne $link -and $shell.CreateShortcut($_.FullName).TargetPath -eq $program) {
+                Remove-Item -Path $_.FullName -Force
+            }
+        } catch { }
+    }
     $shortcut = $shell.CreateShortcut($link)
-    $shortcut.TargetPath = Join-Path $target $exe
+    $shortcut.TargetPath = $program
     $shortcut.WorkingDirectory = $target
     $shortcut.Description = 'Dictation for people with impaired speech'
     $shortcut.Save()

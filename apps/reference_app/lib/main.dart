@@ -244,7 +244,18 @@ class _HomeScreenState extends State<HomeScreen> {
       defaultSubtitle: _t['defaultProfileSub'],
       impairedTitle: _t['impairedProfileTitle'],
     );
-    final added = _profiles.ensureAdded(addedProfile());
+    // A profile the program brings along may have a new id since an
+    // earlier version: it keeps its place, and the start and stop commands
+    // recorded for it go on under the new id.
+    final addedSpec = addedProfile();
+    final formerId = _profiles.renameAdded(addedSpec);
+    if (formerId != null) {
+      try {
+        final recorded = File(_voiceFileOf(formerId));
+        if (await recorded.exists()) await recorded.rename(_voiceFileOf(addedSpec!['id'] as String));
+      } catch (_) {}
+    }
+    final added = _profiles.ensureAdded(addedSpec) || formerId != null;
     // The speech service the program gives the Default profile: set once
     // (the mark is kept with the profile), so a later choice of the
     // person stays. The other profiles keep their service.
